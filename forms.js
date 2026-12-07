@@ -16,7 +16,7 @@
     const v = Object.assign({ tipo: 'despesa', data: N.today(), quem: N.me(), pago: false, filhos: [] }, defaults, rec || {});
     const cartaoAlheio = (x) => { const c = N.get('contas', x.contaId); return c && N.isCartao(c) && c.dono && c.dono !== 'Ambos' && x.quem && x.quem !== 'Ambos' && x.quem !== c.dono; };
     const fields = [
-      { name: 'tipo', type: 'seg', options: [{ v: 'despesa', l: 'Despesa' }, { v: 'receita', l: 'Receita' }, { v: 'transferencia', l: 'Transferência' }].concat(v.tipo === 'ajuste' ? [{ v: 'ajuste', l: 'Ajuste' }] : []) },
+      { name: 'tipo', type: 'seg', options: [{ v: 'despesa', l: 'Despesa' }, { v: 'receita', l: 'Receita' }, { v: 'transferencia', l: 'Transferência' }].concat(v.tipo === 'ajuste' ? [{ v: 'ajuste', l: 'Ajuste' }] : []).concat(v.tipo === 'acerto' ? [{ v: 'acerto', l: 'Pagamento de acerto' }] : []) },
       { name: 'descricao', label: 'Descrição', required: true, placeholder: 'Ex.: Mercado, conta de luz, salário…' },
       { name: 'valor', label: 'Valor', type: 'money', half: true, hint: v.tipo === 'ajuste' ? 'Pode ser negativo.' : '' },
       { name: 'data', label: 'Data / vencimento', type: 'date', half: true, required: true },
@@ -128,10 +128,25 @@
   };
   N.acertar = async (key) => {
     const a = N.acertos().find((x) => x.de + '→' + x.para + '|' + x.cartao.id === key); if (!a) return;
-    const ok = await N.confirm(`${a.de} devolveu ${N.money(a.total)} para ${a.para} (${a.itens.length} gastos no ${a.cartao.nome})? Os itens serão marcados como acertados.`, 'Marcar acertado');
+    const ok = await N.confirm(`${a.de} acertou tudo com ${a.para}? O saldo de ${N.money(a.total)} (${a.nGastos} gastos no ${a.cartao.nome}${a.pagos ? ', já descontados ' + N.money(a.pagos) + ' pagos' : ''}) será zerado.`, 'Marcar acertado');
     if (!ok) return;
     a.itens.forEach((l) => N.save('lancamentos', { id: l.id, acertado: true, acertadoEm: N.today() }, { silent: true }));
     N.emit('change', {}); N.toast('Acerto registrado', 'ok');
+  };
+
+  N.pagarAcerto = (key) => {
+    const a = N.acertos().find((x) => x.de + '→' + x.para + '|' + x.cartao.id === key); if (!a) return;
+    N.form({
+      title: `Pagamento de ${a.de} para ${a.para}`, value: { valor: a.total > 0 ? a.total : '', data: N.today() },
+      intro: `Saldo atual: <b>${N.money(a.total)}</b>. Registre o valor pago, mesmo que seja só uma parte — ele é descontado do saldo.`,
+      fields: [{ name: 'valor', label: 'Valor pago', type: 'money', required: true, half: true }, { name: 'data', label: 'Data', type: 'date', half: true }, { name: 'notas', label: 'Anotação', placeholder: 'Ex.: Pix' }],
+      saveLabel: 'Registrar pagamento',
+      onSave: (x) => {
+        N.save('lancamentos', { tipo: 'acerto', descricao: `Pagamento de ${a.de} para ${a.para}`, valor: N.num(x.valor), data: x.data, contaId: a.cartao.id, quem: a.de, pago: true, notas: x.notas });
+        const rest = N.round2(a.total - N.num(x.valor));
+        N.toast(rest > 0 ? 'Pagamento registrado. Falta ' + N.money(rest) : 'Pagamento registrado. Tudo acertado!', 'ok');
+      },
+    });
   };
 
   /* ---------- investimentos ---------- */
