@@ -254,14 +254,15 @@ N.acertos = () => {
   const cards = N.all('contas').filter((c) => N.isCartao(c) && c.dono);
   const fimMes = N.dateInMonth(N.curYM(), 31);
   N.all('lancamentos').forEach((l) => {
-    if (l.tipo !== 'despesa' || l.acertado || !l.quem || l.data > fimMes) return;
+    if ((l.tipo !== 'despesa' && l.tipo !== 'acerto') || l.acertado || !l.quem || l.data > fimMes) return;
     const card = cards.find((c) => c.id === l.contaId);
     if (!card || card.dono === l.quem || card.dono === 'Ambos' || l.quem === 'Ambos') return;
     const k = l.quem + '→' + card.dono + '|' + card.id;
-    if (!out[k]) out[k] = { de: l.quem, para: card.dono, cartao: card, total: 0, itens: [] };
-    out[k].total += N.valorL(l); out[k].itens.push(l);
+    if (!out[k]) out[k] = { de: l.quem, para: card.dono, cartao: card, total: 0, gastos: 0, pagos: 0, nGastos: 0, itens: [] };
+    if (l.tipo === 'acerto') out[k].pagos += N.valorL(l); else { out[k].gastos += N.valorL(l); out[k].nGastos++; }
+    out[k].itens.push(l);
   });
-  return Object.values(out).map((a) => Object.assign(a, { total: N.round2(a.total) }));
+  return Object.values(out).map((a) => Object.assign(a, { gastos: N.round2(a.gastos), pagos: N.round2(a.pagos), total: N.round2(a.gastos - a.pagos) }));
 };
 
 /* Vencimentos: lançamentos não pagos + parcelas de dívidas + faturas */
