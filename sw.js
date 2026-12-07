@@ -1,8 +1,8 @@
 /* Oikos — service worker: funciona offline e abre o app ao tocar numa notificação */
-const VERSION = 'oikos-1.0.1';
+const VERSION = 'oikos-1.0.2';
 const SHELL = [
   './', './index.html', './css/styles.css', './manifest.webmanifest',
-  './js/core.js', './js/ui.js', './js/forms.js', './js/views.js', './js/app.js',
+  './core.js', './ui.js', './forms.js', './views.js', './app.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 
