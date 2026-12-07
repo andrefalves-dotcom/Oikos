@@ -80,6 +80,7 @@
     for (let i = 0; i < 10; i++) { const d = N.addDays(hoje, i); N.all('eventos').filter((e) => N.eventoNoDia(e, d)).forEach((e) => prox.push({ d, e })); }
     prox.sort((a, b) => (a.d + (a.e.hora || '99')).localeCompare(b.d + (b.e.hora || '99')));
     const acertos = N.acertos();
+    const internas = N.round2(acertos.reduce((s, a) => s + Math.max(0, a.total), 0));
     const alertas = N.avaliarGatilhos();
     const metas = N.all('metas').filter((m) => !m.arquivada).slice(0, 4);
     const cats = Object.entries(res.porCat).sort((a, b) => b[1] - a[1]);
@@ -100,10 +101,10 @@
     ${alertas.length ? `<div class="alerts">${alertas.map((a) => `<div class="alert">${I('zap', 16)}<span>${esc(a.msg)}</span></div>`).join('')}</div>` : ''}
     ${vazio ? `<section class="card onboard-card"><div class="card-b"><h2>Vamos começar?</h2><p>Cadastre as contas e cartões de vocês. Depois é só ir lançando os gastos — o painel se monta sozinho.</p><div class="btn-row">${btn('Cadastrar conta', 'novaConta', '', 'primary', 'bank')}${btn('Cadastrar cartão', 'novoCartao', '', 'ghost', 'card')}${btn('Importar planilha', 'goto', 'data-v="ajustes"', 'ghost', 'upload')}</div></div></section>` : ''}
     <div class="kpis">
-      <div class="kpi hl"><span class="k-l">Patrimônio líquido</span><b class="k-v">${$m(pat.patrimonio)}</b><span class="k-s">contas + investimentos − dívidas</span></div>
+      <div class="kpi hl"><span class="k-l">Patrimônio líquido</span><b class="k-v">${$m(pat.patrimonio)}</b><span class="k-s">o que vocês têm, menos dívidas com terceiros</span></div>
       <div class="kpi" data-act="goto" data-v="contas"><span class="k-l">${I('bank', 15)} Em contas</span><b class="k-v">${$m(pat.liquido)}</b><span class="k-s">${pat.faturas ? 'cartões a pagar ' + $m(pat.faturas) : 'nada a pagar nos cartões'}</span></div>
       <div class="kpi" data-act="goto" data-v="investimentos"><span class="k-l">${I('trend', 15)} Investido</span><b class="k-v">${$m(pat.investido)}</b><span class="k-s">${pat.aplicado ? (pat.investido >= pat.aplicado ? '+' : '') + $m(pat.investido - pat.aplicado) + ' de rendimento' : 'nenhum investimento'}</span></div>
-      <div class="kpi" data-act="goto" data-v="dividas"><span class="k-l">${I('debt', 15)} Dívidas</span><b class="k-v">${$m(pat.dividas)}</b><span class="k-s">${N.all('dividas').filter((d) => !d.quitada).length} em aberto</span></div>
+      <div class="kpi" data-act="goto" data-v="dividas"><span class="k-l">${I('debt', 15)} Dívidas</span><b class="k-v">${$m(pat.dividas + internas)}</b><span class="k-s">${internas ? acertos.filter((a) => a.total > 0).map((a) => `${esc(a.de)} deve ${$m(a.total)} a ${esc(a.para)}`).join(' · ') + (pat.dividas ? ' · ' + $m(pat.dividas) + ' com terceiros' : '') : N.all('dividas').filter((d) => !d.quitada).length + ' em aberto'}</span></div>
     </div>
     <div class="grid g-2">
       ${card(N.monthLabel(ym).replace(/^./, (c) => c.toUpperCase()), `
@@ -220,7 +221,9 @@
   N.views.dividas = () => {
     const ds = N.all('dividas').filter((d) => !d.quitada), q = N.all('dividas').filter((d) => d.quitada);
     const total = ds.reduce((s, d) => s + N.num(d.saldoDevedor), 0), mensal = ds.reduce((s, d) => s + N.num(d.valorParcela), 0);
-    return head('Dívidas e financiamentos', `Saldo devedor <b>${$m(total)}</b> · parcelas por mês <b>${$m(mensal)}</b>`, btn('Nova dívida', 'novaDivida', '', 'primary', 'plus')) +
+    const ac = N.acertos().filter((a) => a.total > 0);
+    return head('Dívidas e financiamentos', `Com terceiros <b>${$m(total)}</b> · parcelas por mês <b>${$m(mensal)}</b>${ac.length ? ` · entre vocês <b>${$m(ac.reduce((s, a) => s + a.total, 0))}</b>` : ''}`, btn('Nova dívida', 'novaDivida', '', 'primary', 'plus')) +
+      (ac.length ? `<section class="card" style="margin-bottom:18px"><header class="card-h"><h2>${I('users', 18)}Entre vocês</h2></header><div class="card-b acertos">${ac.map((a) => `<div class="acerto row-like"><div class="ac-who">${N.pchip(a.de)} deve a ${N.pchip(a.para)}</div><b class="ac-v">${$m(a.total)}</b><small class="muted">${a.nGastos} gasto(s) no ${esc(a.cartao.nome)}${a.pagos ? ' · ' + $m(a.gastos) + ' − ' + $m(a.pagos) + ' já pagos' : ''}</small><span class="sp"></span>${btn('Ver itens', 'verAcerto', `data-id="${a.cartao.id}"`, 'ghost sm')}${btn('Registrar pagamento', 'pagarAcerto', `data-k="${esc(a.de + '→' + a.para + '|' + a.cartao.id)}"`, 'primary sm', 'plus')}</div>`).join('')}<p class="muted small">Dívida entre vocês dois não entra no patrimônio do casal: o que sai de um entra no outro.</p></div></section>` : '') +
       (ds.length ? `<div class="acc-grid">${ds.map((d) => {
         const orig = N.num(d.valorTotal) || N.num(d.saldoDevedor); const pago = orig ? 1 - N.num(d.saldoDevedor) / orig : 0;
         const prox = d.diaVencimento ? N.proximaData(d.diaVencimento) : '';
