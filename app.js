@@ -231,6 +231,7 @@
   A.verConta = (d) => { N.state.f = { q: '', tipo: '', quem: '', conta: d.id, cat: '', status: '' }; N.goto('lancamentos'); };
   A.verAcerto = (d) => { N.state.f = { q: '', tipo: '', quem: '', conta: d.id, cat: '', status: 'acertar' }; N.goto('lancamentos'); };
   A.acertar = (d) => N.acertar(d.k);
+  A.pagarAcerto = (d) => N.pagarAcerto(d.k);
   A.transferir = () => N.forms.lancamento(null, { tipo: 'transferencia' });
   A.novoInv = () => N.forms.investimento(); A.editInv = (d) => N.forms.investimento(g('investimentos', d.id));
   A.invAtualizar = (d) => N.invAtualizar(d.id); A.invAportar = (d) => N.invAportar(d.id); A.invResgatar = (d) => N.invResgatar(d.id);
