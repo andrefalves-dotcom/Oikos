@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Oikos</title>
+  <meta name="description" content="Finanças, planejamento, tarefas e agenda do casal">
+  <meta name="theme-color" content="#f3f7f6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Oikos">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs><linearGradient id="gBrand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2f8f8a"/><stop offset="1" stop-color="#3f6fb5"/></linearGradient></defs>
+  </svg>
+  <div class="app">
+    <aside class="side" aria-label="Menu principal">
+      <a class="brand" href="#/painel" aria-label="Oikos — início">
+        <svg class="brand-mark" width="36" height="36" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="url(#gBrand)"/><path d="M100 248 L256 118 L412 248" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="204" cy="320" r="60" fill="none" stroke="#ffffff" stroke-width="34"/><circle cx="308" cy="320" r="60" fill="none" stroke="#bfe9dc" stroke-width="34"/></svg><svg class="wordmark" viewBox="0 0 617 200" aria-label="Oikos" role="img"><circle cx="70.0" cy="130.0" r="48.0" fill="none" stroke="currentColor" stroke-width="24"/><path d="M175.6 70L175.6 190" stroke="currentColor" stroke-width="24" stroke-linecap="round" fill="none"/><path d="M144.39999999999998 46.0 L175.6 17.200000000000003 L206.8 46.0" class="wm-roof" stroke="#2f8f8a" stroke-width="19.200000000000003" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M231.51999999999998 4.0L231.51999999999998 190" stroke="currentColor" stroke-width="24" stroke-linecap="round" fill="none"/><path d="M305.91999999999996 70 L236.32 132.4 L310.71999999999997 190" stroke="currentColor" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="412.96" cy="130.0" r="48.0" fill="none" stroke="currentColor" stroke-width="24"/><path d="M580.8639999999999 94.0 C568.7679999999999 67.6 511.74399999999997 70.0 516.928 103.6 C522.112 132.4 584.3199999999999 122.8 584.3199999999999 157.6 C584.3199999999999 194.8 523.8399999999999 194.8 515.1999999999999 166.0" stroke="currentColor" stroke-width="24" stroke-linecap="round" fill="none"/></svg>
+      </a>
+      <nav class="nav">
+        <a href="#/painel" data-nav="painel"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg>Início</a>
+        <a href="#/agenda" data-nav="agenda"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 3v3M16 3v3"/></svg>Agenda</a>
+        <p class="nav-g">Dinheiro</p>
+        <a href="#/lancamentos" data-nav="lancamentos"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>Lançamentos</a>
+        <a href="#/contas" data-nav="contas"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6"/><path d="M5 10v8M9 10v8M15 10v8M19 10v8M3 21h18"/></svg>Contas e cartões</a>
+        <a href="#/investimentos" data-nav="investimentos"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Investimentos</a>
+        <a href="#/dividas" data-nav="dividas"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>Dívidas</a>
+        <a href="#/metas" data-nav="metas"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Metas</a>
+        <a href="#/planejamento" data-nav="planejamento"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg>Planejamento</a>
+        <p class="nav-g">Casa</p>
+        <a href="#/tarefas" data-nav="tarefas"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4.5"/><path d="M8 12l3 3 5-6"/></svg>Tarefas</a>
+        <a href="#/notas" data-nav="notas"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4M8 12h8M8 16h5"/></svg>Anotações</a>
+        <a href="#/alertas" data-nav="alertas"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Alertas e gatilhos</a>
+        <a href="#/ajustes" data-nav="ajustes"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Ajustes</a>
+      </nav>
+      <button class="btn primary new-btn" data-act="novo"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Adicionar</button>
+      <button id="syncBtn" class="sync-btn" data-act="goto" data-v="ajustes"></button>
+    </aside>
+
+    <header class="topbar">
+      <a class="brand" href="#/painel" aria-label="Oikos — início"><svg width="30" height="30" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="url(#gBrand)"/><path d="M100 248 L256 118 L412 248" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="204" cy="320" r="60" fill="none" stroke="#ffffff" stroke-width="34"/><circle cx="308" cy="320" r="60" fill="none" stroke="#bfe9dc" stroke-width="34"/></svg><svg class="wordmark" viewBox="0 0 617 200" aria-label="Oikos" role="img"><circle cx="70.0" cy="130.0" r="48.0" fill="none" stroke="currentColor" stroke-width="24"/><path d="M175.6 70L175.6 190" stroke="currentColor" stroke-width="24" stroke-linecap="round" fill="none"/><path d="M144.39999999999998 46.0 L175.6 17.200000000000003 L206.8 46.0" class="wm-roof" stroke="#2f8f8a" stroke-width="19.200000000000003" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M231.51999999999998 4.0L231.51999999999998 190" stroke="currentColor" stroke-width="24" stroke-linecap="round" fill="none"/><path d="M305.91999999999996 70 L236.32 132.4 L310.71999999999997 190" stroke="currentColor" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="412.96" cy="130.0" r="48.0" fill="none" stroke="currentColor" stroke-width="24"/><path d="M580.8639999999999 94.0 C568.7679999999999 67.6 511.74399999999997 70.0 516.928 103.6 C522.112 132.4 584.3199999999999 122.8 584.3199999999999 157.6 C584.3199999999999 194.8 523.8399999999999 194.8 515.1999999999999 166.0" stroke="currentColor" stroke-width="24" stroke-linecap="round" fill="none"/></svg></a>
+      <a class="icon-btn" href="#/alertas" aria-label="Alertas"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></a>
+      <a class="icon-btn" href="#/ajustes" aria-label="Ajustes"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></a>
+    </header>
+
+    <main id="main" class="main" tabindex="-1"></main>
+
+    <nav class="bottom" aria-label="Navegação">
+      <a href="#/painel" data-nav="painel"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg><span>Início</span></a>
+      <a href="#/lancamentos" data-nav="lancamentos"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span>Gastos</span></a>
+      <button class="fab" data-act="novo" aria-label="Adicionar"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      <a href="#/tarefas" data-nav="tarefas"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4.5"/><path d="M8 12l3 3 5-6"/></svg><span>Tarefas</span></a>
+      <button data-act="mais" data-nav="mais"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Mais</span></button>
+    </nav>
+  </div>
+  <noscript>O Oikos precisa de JavaScript ligado.</noscript>
+  <script src="js/core.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/forms.js"></script>
+  <script src="js/views.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
