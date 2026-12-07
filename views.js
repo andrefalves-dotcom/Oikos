@@ -29,8 +29,8 @@
     const meta = [l.categoria, l.tipo === 'transferencia' ? contaNome(l.contaId) + ' → ' + contaNome(l.contaDestinoId) : contaNome(l.contaId), l.parcela ? 'parcela ' + l.parcela : '', opts.data ? N.fmtDate(l.data, 'rel') : ''].filter(Boolean).map(esc);
     const alheio = l.tipo === 'despesa' && conta && N.isCartao(conta) && conta.dono && l.quem && conta.dono !== l.quem && conta.dono !== 'Ambos' && l.quem !== 'Ambos';
     const atrasado = !l.pago && l.data < N.today() && l.tipo !== 'transferencia' && !(conta && N.isCartao(conta));
-    return `<div class="row lanc ${l.pago ? 'done' : ''} ${open ? 'open' : ''}" data-id="${l.id}">
-      ${l.tipo === 'ajuste' ? `<span class="tick-sp">${I('sliders', 15)}</span>` : l.tipo === 'acerto' ? `<span class="tick-sp" title="Pagamento de acerto">${I('users', 15)}</span>` : tick(l.pago, 'pago', l.id)}
+    return `<div class="row lanc ${(alheio ? l.acertado : l.pago) ? 'done' : ''} ${open ? 'open' : ''}" data-id="${l.id}">
+      ${l.tipo === 'ajuste' ? `<span class="tick-sp">${I('sliders', 15)}</span>` : l.tipo === 'acerto' ? `<span class="tick-sp" title="Pagamento de acerto">${I('users', 15)}</span>` : alheio ? tick(l.acertado, 'acertadoItem', l.id) : tick(l.pago, 'pago', l.id)}
       <button class="row-main" data-act="editLanc" data-id="${l.id}">
         <span class="row-t">${esc(l.descricao || '(sem descrição)')}${l.recorrenteId ? `<span class="mini" title="Conta fixa">${I('repeat', 13)}</span>` : ''}${l.alarme ? `<span class="mini" title="Lembrete">${I('bell', 13)}</span>` : ''}${atrasado ? '<span class="tag warn">atrasado</span>' : ''}${alheio ? `<span class="tag ${l.acertado ? 'ok' : 'info'}">${l.acertado ? 'acertado' : 'a acertar'}</span>` : ''}</span>
         <span class="row-m">${meta.join(' · ')} ${N.pchip(l.quem)}</span>
