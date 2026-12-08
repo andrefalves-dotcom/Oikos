@@ -304,11 +304,11 @@
     const c = N.cfg();
     try {
       if (N.isConnected()) { await N.sync(); await N.callServer({ action: 'testPush' }); N.toast('Teste enviado pelo servidor — confira o ntfy', 'ok'); return; }
-      await fetch('https://ntfy.sh/', { method: 'POST', body: JSON.stringify({ topic: c.ntfyTopic, title: 'Oikos', message: 'Teste de notificação feito por ' + N.me() + ' 🌿', tags: ['seedling'] }) });
+      await fetch('https://ntfy.sh/', { method: 'POST', body: JSON.stringify({ topic: c.ntfyTopic, title: 'Oikos', message: 'Teste de notificação feito por ' + N.me() + ' 🌿', icon: location.origin + location.pathname + 'icons/icon-192.png', click: location.origin + location.pathname }) });
       N.toast('Teste enviado direto do aparelho — confira o ntfy', 'ok');
     } catch (e) { N.toast('Falhou: ' + e.message, 'err'); }
   };
-  A.cfgAvisos = () => { const c = N.cfg(); N.form({ title: 'Avisos automáticos', value: { dias: c.diasAntes, hora: c.horaAviso, resumo: c.resumoDiario }, fields: [{ name: 'dias', label: 'Avisar contas a vencer', type: 'chips', options: [{ v: 7, l: '7 dias antes' }, { v: 3, l: '3 dias antes' }, { v: 2, l: '2 dias antes' }, { v: 1, l: '1 dia antes' }, { v: 0, l: 'No dia' }] }, { name: 'hora', label: 'Horário dos avisos e do resumo', type: 'number', min: 5, max: 22, half: true }, { name: 'resumo', type: 'toggle', text: 'Resumo do dia (agenda, tarefas, vencimentos)', half: true }], onSave: (x) => N.saveCfg({ diasAntes: x.dias, horaAviso: Math.min(22, Math.max(5, N.num(x.hora) || 8)), resumoDiario: x.resumo }) }); };
+  A.cfgAvisos = () => { const c = N.cfg(); N.form({ title: 'Avisos automáticos', value: { dias: c.diasAntes, hora: c.horaAviso, resumo: c.resumoDiario, atividade: c.avisosAtividade !== false }, fields: [{ name: 'atividade', type: 'toggle', text: 'Avisar na hora quando alguém lançar um gasto, pagar uma conta ou fizer um Pix entre vocês' }, { name: 'dias', label: 'Avisar contas a vencer', type: 'chips', options: [{ v: 7, l: '7 dias antes' }, { v: 3, l: '3 dias antes' }, { v: 2, l: '2 dias antes' }, { v: 1, l: '1 dia antes' }, { v: 0, l: 'No dia' }] }, { name: 'hora', label: 'Horário dos avisos e do resumo', type: 'number', min: 5, max: 22, half: true }, { name: 'resumo', type: 'toggle', text: 'Resumo do dia (agenda, tarefas, vencimentos)', half: true }], onSave: (x) => N.saveCfg({ diasAntes: x.dias, horaAviso: Math.min(22, Math.max(5, N.num(x.hora) || 8)), resumoDiario: x.resumo, avisosAtividade: x.atividade }) }); };
   A.localNotify = async () => {
     if (N.local.localNotify) { N.saveLocal({ localNotify: false }); N.render(true); return; }
     if (!('Notification' in window)) { N.toast('Este navegador não suporta notificações', 'err'); return; }
