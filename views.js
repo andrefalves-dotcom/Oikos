@@ -362,6 +362,7 @@
         ${card('Avisos automáticos', `
           <div class="kv"><span>Vencimentos</span><b>${(c.diasAntes || []).sort((a, b) => b - a).map((d) => d === 0 ? 'no dia' : d === 1 ? '1 dia antes' : d + ' dias antes').join(', ') || 'desligado'}</b></div>
           <div class="kv"><span>Horário dos avisos</span><b>${c.horaAviso}h</b></div>
+          <div class="kv"><span>Lançamentos, contas pagas e Pix</span><b>${c.avisosAtividade !== false ? 'avisa na hora' : 'desligado'}</b></div>
           <div class="kv"><span>Resumo do dia</span><b>${c.resumoDiario ? 'ligado (' + c.horaAviso + 'h)' : 'desligado'}</b></div>
           <div class="kv"><span>Alarmes de tarefas e lembretes de eventos</span><b>sempre</b></div>
           <div class="btn-row">${btn('Ajustar', 'cfgAvisos', '', 'ghost sm', 'sliders')}</div>
