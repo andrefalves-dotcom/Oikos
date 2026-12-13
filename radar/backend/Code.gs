@@ -299,12 +299,16 @@ function gemini_(prompt, json) {
   for (var i = 0; i < modelos.length; i++) {
     var cfg = { temperature: 0.4 };
     if (json) cfg.responseMimeType = 'application/json';
-    var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modelos[i] + ':generateContent', {
-      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-      headers: { 'x-goog-api-key': key },
-      payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: cfg }),
-    });
+    var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelos[i] + ':generateContent';
+    var corpo = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: cfg });
+    // chaves novas do AI Studio começam com "AQ." e as antigas com "AIza": as duas vão no cabeçalho x-goog-api-key;
+    // se o Google recusar, tenta de novo com a chave na URL
+    var res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key }, payload: corpo });
     var code = res.getResponseCode();
+    if (code === 401 || code === 403) {
+      var res2 = UrlFetchApp.fetch(url + '?key=' + encodeURIComponent(key), { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: corpo });
+      if (res2.getResponseCode() === 200) { res = res2; code = 200; }
+    }
     if (code === 200) {
       var d = JSON.parse(res.getContentText());
       var parts = d.candidates && d.candidates[0] && d.candidates[0].content && d.candidates[0].content.parts || [];
@@ -312,7 +316,7 @@ function gemini_(prompt, json) {
     }
     ultimoErro = code + ' ' + res.getContentText().slice(0, 200);
     if (code === 429) throw new Error('Limite do plano grátis do Gemini atingido. Espere um minuto e tente de novo.');
-    if ((code === 400 || code === 401 || code === 403) && /API key/i.test(ultimoErro)) throw new Error('GEMINI_KEY inválida. Confira nas Propriedades do script.');
+    if ((code === 400 || code === 401 || code === 403) && /API key|ACCESS_TOKEN_TYPE|UNAUTHENTICATED/i.test(ultimoErro)) throw new Error('O Google recusou a GEMINI_KEY (' + code + '). Confira se copiou a chave inteira, sem espaços, nas Propriedades do script.');
     // modelo indisponível: tenta o próximo
   }
   throw new Error('Nenhum modelo do Gemini respondeu (' + ultimoErro + ').');
