@@ -22,7 +22,19 @@
   };
 
   /* chamada ao backend (text/plain evita o preflight de CORS do Apps Script) */
-  R.api = async (action, payload = {}, timeoutMs = 120000) => {
+  /* o celular congela a página quando você troca de app; se a chamada cair por isso, ela é refeita ao voltar */
+  let saiu = 0;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saiu = Date.now(); });
+  const voltar = () => new Promise((ok) => { if (!document.hidden) return ok(); const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); ok(); } }; document.addEventListener('visibilitychange', f); });
+  R.api = async (action, payload = {}, timeoutMs = 120000, tentativa = 1) => {
+    const inicio = Date.now();
+    try { return await R.api1(action, payload, timeoutMs); }
+    catch (e) {
+      if (tentativa < 3 && e.rede && (saiu >= inicio || document.hidden)) { await voltar(); return R.api(action, payload, timeoutMs, tentativa + 1); }
+      throw e;
+    }
+  };
+  R.api1 = async (action, payload = {}, timeoutMs = 120000) => {
     const c = R.cfg();
     if (!c.url || !c.key) throw new Error('Conecte o app ao seu backend em Ajustes.');
     const ctl = new AbortController();
@@ -38,7 +50,7 @@
       return d;
     } catch (e) {
       if (e.name === 'AbortError') throw new Error('Demorou demais. Tente de novo.');
-      if (e instanceof TypeError) throw new Error('Sem conexão com o backend. Confira a internet e a URL em Ajustes.');
+      if (e instanceof TypeError) { const x = new Error('A conexão caiu no meio da cotação. Deixe o Radar aberto na tela até os pacotes aparecerem e tente de novo.'); x.rede = true; throw x; }
       throw e;
     } finally { clearTimeout(t); }
   };
