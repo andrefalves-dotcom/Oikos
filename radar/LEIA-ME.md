@@ -87,6 +87,20 @@ Ele tem ícone, nome e instalação próprios, separados do Oikos. Se um dia qui
 
 ---
 
+## Novidades desta versão
+
+- **Preço com mala despachada.** Cada voo já inclui a mala de mão (preço real do Google Voos). A mala despachada (1 por pessoa, ida e volta) entra como linha separada no pacote, com o valor típico de cada companhia estimado pelo Gemini. Desligue em **Ajustes → Despachar 1 mala por pessoa** ou diga "só mala de mão" no pedido.
+- **Modo descobrir.** Sem destino certo? Peça "praia no Nordeste em fevereiro, uma semana, casal, até 8 mil". O app usa o Google Explorar (1 busca) e mostra destinos com voo e hotel por noite com preço real. **Montar pacotes** cota o destino completo.
+- **Comparar destinos.** "Floripa ou Porto de Galinhas de 08/01 a 15/01, 2 pessoas, até 7 mil?" cota os dois (ou três) de uma vez e mostra o Ideal de cada um lado a lado. Gasta as buscas de uma cotação por destino (sem datas flexíveis).
+- **Guardar no Oikos.** No pacote, **Guardar no Oikos** cria uma meta com o valor total e a data da ida. Usa a conexão que o Oikos já tem neste aparelho (mesmo endereço), então o Oikos precisa estar conectado à planilha dele.
+- **Mapa.** Mostra os hotéis dos pacotes, os outros hotéis, praias e bairros e os passeios. Cada hotel diz a distância (em linha reta) até o ponto mais próximo, por exemplo "a 300 m da Praia Mole".
+- **Parcelamento.** "ou 10x de R$ …" ao lado do total. É só a conta; se há juros depende do site. O número de parcelas fica em Ajustes.
+- **Checklist da viagem.** Documentos, o que reservar antes, o que levar e o que fazer antes de sair, feito para o destino. As marcações ficam salvas no aparelho.
+- **Resultado por etapas.** O roteiro, o mapa e o tempo aparecem em poucos segundos. Voos e hotéis chegam em seguida e os pacotes por último.
+- **Configuração guiada.** Em **Ajustes → Configuração guiada** (ou no aviso da tela inicial) estão os 6 passos, com botão para copiar o código do backend e um diagnóstico que testa cada chave.
+
+> **Atualizando o backend de uma versão anterior:** cole o novo `backend/Code.gs` no Apps Script, salve, rode `instalar` uma vez e faça *Implantar → Gerenciar implantações → ✏️ → Versão: Nova versão*.
+
 ## Usando
 
 - **Caixinha:** escreva o pedido ou toque no 🎤 para ditar. Quanto mais detalhes, melhor: datas, pessoas, orçamento (e se inclui alimentação), horários, aeroporto, tipo de hotel e bairro.

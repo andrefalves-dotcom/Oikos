@@ -84,6 +84,12 @@ function doPost(e) {
     switch (body.action) {
       case 'ping': return json_({ ok: true, serverTime: Date.now(), apis: statusApis_() });
       case 'cotar': return json_(cotar_(body));
+      case 'planejar': return json_(planejarAcao_(body));
+      case 'voos': return json_(etapaVoos_(body.plano));
+      case 'hoteis': return json_(etapaHoteis_(body.plano, body.menorVoo));
+      case 'flex': return json_(etapaFlex_(body.plano, body.voos));
+      case 'pacotes': return json_({ ok: true, pacotes: montarPacotes_(body.plano, (body.voos && body.voos.opcoes) || [], (body.hoteis && body.hoteis.lista) || []) });
+      case 'diagnostico': return json_(diagnostico_());
       case 'salvar': return json_(salvar_(body.cotacao));
       case 'listar': return json_(listar_());
       case 'excluir': return json_(excluir_(body.id));
@@ -106,62 +112,92 @@ function hoje_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
 function num_(v) { var n = Number(v); return isFinite(n) ? n : 0; }
 
 /* ======================= cotação ======================= */
-function cotar_(b) {
-  if (!prop_('GEMINI_KEY')) return { ok: false, error: 'Falta a GEMINI_KEY nas Propriedades do script.' };
+/* A cotação roda em etapas para o app mostrar o que já chegou:
+   planejar (Gemini) → voos + hotéis + datas flexíveis (em paralelo) → pacotes.
+   cotar_ faz tudo de uma vez (usado pelo testar() e por quem quiser uma chamada só). */
+function prepararPlano_(b) {
+  if (!prop_('GEMINI_KEY')) return { resp: { ok: false, error: 'Falta a GEMINI_KEY nas Propriedades do script.' } };
   var texto = String(b.texto || '').slice(0, 2000);
-  if (!texto.trim()) return { ok: false, error: 'Pedido vazio.' };
-
-  // 1. o Gemini entende o pedido e monta o plano
+  if (!texto.trim()) return { resp: { ok: false, error: 'Pedido vazio.' } };
   var plano = planejar_(texto, b);
-  if (plano.pergunta && !(plano.destino && plano.destino.cidade)) return { ok: true, pergunta: plano.pergunta };
-  if (!plano.destino || !plano.destino.cidade) return { ok: false, error: 'Não entendi o destino. Tente: "Florianópolis de 08/01 a 15/01 saindo de SP, 2 pessoas, até R$ 7.000".' };
-  if (!plano.ida || !plano.volta || plano.volta <= plano.ida) return { ok: false, error: 'Não entendi as datas. Diga ida e volta, por exemplo: de 08/01 a 15/01.' };
-  if (plano.ida < hoje_()) return { ok: false, error: 'A data de ida (' + plano.ida + ') já passou.' };
+  if (!b.unico && plano.modo === 'comparar' && (plano.comparar || []).length >= 2) return { resp: { ok: true, comparar: plano.comparar.slice(0, 3), pedido: texto } };
+  if (!b.unico && plano.modo === 'descobrir') return { resp: descobrir_(plano, texto) };
+  if (plano.pergunta && !(plano.destino && plano.destino.cidade)) return { resp: { ok: true, pergunta: plano.pergunta } };
+  if (!plano.destino || !plano.destino.cidade) return { resp: { ok: false, error: 'Não entendi o destino. Tente: "Florianópolis de 08/01 a 15/01 saindo de SP, 2 pessoas, até R$ 7.000".' } };
+  if (!plano.ida || !plano.volta || plano.volta <= plano.ida) return { resp: { ok: false, error: 'Não entendi as datas. Diga ida e volta, por exemplo: de 08/01 a 15/01.' } };
+  if (plano.ida < hoje_()) return { resp: { ok: false, error: 'A data de ida (' + plano.ida + ') já passou.' } };
   plano.noites = Math.round((new Date(plano.volta) - new Date(plano.ida)) / 864e5);
   plano.adultos = Math.max(1, num_(plano.adultos) || num_(b.pessoas) || 2);
   plano.criancas = Math.max(0, num_(plano.criancas));
   plano.orcamento = normOrc_(plano.orcamento);
+  var bg = plano.bagagem || {};
+  plano.bagagem = { despachar: bg.despachar === undefined ? b.mala !== false : !!bg.despachar, por_trecho: bg.por_trecho || {} };
+  return { plano: plano, texto: texto };
+}
+function usaVoo_(p) { return !!(p.voo && p.voo.usar !== false && p.origem && p.origem.aeroportos && p.destino && p.destino.aeroportos); }
+function cambioDo_(p) { var m = p.moeda && String(p.moeda.codigo || '').toUpperCase(); return m && m !== 'BRL' ? buscarCambio_(m) : null; }
 
-  var temSerp = !!prop_('SERPAPI_KEY');
+/** mala despachada: estimativa por trecho e por pessoa (o Gemini informa o valor típico de cada companhia) */
+function taxaMala_(cia, p) {
+  var t = (p.bagagem && p.bagagem.por_trecho) || {};
+  var c = String(cia || '').toLowerCase();
+  for (var k in t) if (k !== 'padrao' && c.indexOf(k.toLowerCase()) >= 0) return num_(t[k]);
+  return num_(t.padrao);
+}
+function bagagemDe_(o, p) {
+  if (!o || !p.bagagem || !p.bagagem.despachar) return 0;
+  var ida = o.ida ? taxaMala_(o.ida.cia, p) : 0;
+  var volta = o.volta ? taxaMala_(o.volta.cia, p) : ida;
+  return Math.round((ida + volta) * (p.adultos + p.criancas));
+}
+function custoVoo_(o) { return o ? num_(o.preco) + num_(o.bagagem) : 0; }
+
+function etapaVoos_(p) {
   var avisos = [];
-  if (!temSerp) avisos.push('Sem SERPAPI_KEY: voos e hotéis não foram buscados.');
-
-  var est = plano.estimativas || {};
-  var flexLigado = b.flex !== false;
-
-  // 2. voos (regras de voo direto, horários e aeroporto preferido em opcoesVoo_)
   var voos = { modo: '', opcoes: [], url: '', urlVolta: '', erro: '', insights: null, encontrados: 0 };
-  var usaVoo = plano.voo && plano.voo.usar !== false && plano.origem && plano.origem.aeroportos && plano.destino.aeroportos;
-  if (temSerp && usaVoo) voos = opcoesVoo_(plano, avisos);
-  else if (!usaVoo) voos.erro = 'Trajeto sem voo (' + (plano.voo && plano.voo.motivo || 'melhor ir por terra') + ').';
-
-  // 3. hotéis: uma busca geral; buscas extras só quando falta opção de luxo ou opção que caiba no orçamento
+  if (!prop_('SERPAPI_KEY')) { voos.erro = 'Sem SERPAPI_KEY: voos não foram buscados.'; return { ok: true, voos: voos, avisos: avisos }; }
+  if (!usaVoo_(p)) { voos.erro = 'Trajeto sem voo (' + (p.voo && p.voo.motivo || 'melhor ir por terra') + ').'; return { ok: true, voos: voos, avisos: avisos }; }
+  voos = opcoesVoo_(p, avisos);
+  voos.opcoes.forEach(function (o) { o.bagagem = bagagemDe_(o, p); });
+  voos.mala = p.bagagem;
+  return { ok: true, voos: voos, avisos: avisos };
+}
+/** menorVoo: custo do voo mais barato, se já se sabe; senão, a estimativa do Gemini */
+function etapaHoteis_(p, menorVoo) {
+  var avisos = [];
   var hoteis = { lista: [], url: '', erro: '' };
-  if (temSerp) {
-    hoteis = buscarHoteis_(plano);
-    if (!hoteis.lista.some(ehLuxo_)) juntarHoteis_(hoteis, buscarHoteis_(plano, { hotel_class: '4,5', sort_by: 8 }));
-    if (plano.orcamento.max) {
-      var menorVoo = voos.opcoes.length ? Math.min.apply(null, voos.opcoes.map(function (o) { return o.preco; })) : 0;
-      var teto = Math.floor((plano.orcamento.max - menorVoo - extrasOrc_(est, 0, plano.orcamento)) / plano.noites);
-      var temBarato = hoteis.lista.some(function (h) { return h.diaria <= teto && (!h.nota || h.nota >= 3.8); });
-      if (teto >= 120 && !temBarato) juntarHoteis_(hoteis, buscarHoteis_(plano, { max_price: teto, sort_by: 3 }));
-      if (teto < 120) avisos.push('O orçamento fica apertado para hospedagem depois do voo e dos gastos básicos.');
-    }
+  if (!prop_('SERPAPI_KEY')) { hoteis.erro = 'Sem SERPAPI_KEY: hotéis não foram buscados.'; return { ok: true, hoteis: hoteis, avisos: avisos }; }
+  hoteis = buscarHoteis_(p);
+  if (!hoteis.lista.some(ehLuxo_)) juntarHoteis_(hoteis, buscarHoteis_(p, { hotel_class: '4,5', sort_by: 8 }));
+  if (p.orcamento.max) {
+    var voo = num_(menorVoo) || (usaVoo_(p) ? num_(p.voo_estimado) : 0);
+    var teto = Math.floor((p.orcamento.max - voo - extrasOrc_(p.estimativas || {}, 0, p.orcamento)) / p.noites);
+    var temBarato = hoteis.lista.some(function (h) { return h.diaria <= teto && (!h.nota || h.nota >= 3.8); });
+    if (teto >= 120 && !temBarato) juntarHoteis_(hoteis, buscarHoteis_(p, { max_price: teto, sort_by: 3 }));
+    if (teto < 120) avisos.push('O orçamento fica apertado para hospedagem depois do voo e dos gastos básicos.');
   }
-
-  // 4. pacotes Econômico / Ideal / Luxo
-  var pacotes = montarPacotes_(plano, voos.opcoes, hoteis.lista);
-
-  // 5. datas flexíveis ±3 dias (1 busca a mais)
-  var flex = null;
-  if (temSerp && usaVoo && flexLigado && voos.opcoes.length) { try { flex = buscarFlex_(plano, voos); } catch (e) { flex = null; } }
-
-  // 6. câmbio
-  var cambio = null;
-  var moeda = plano.moeda && String(plano.moeda.codigo || '').toUpperCase();
-  if (moeda && moeda !== 'BRL') cambio = buscarCambio_(moeda);
-
-  return { ok: true, criadoEm: Date.now(), pedido: texto, plano: plano, voos: voos, hoteis: hoteis, pacotes: pacotes, flex: flex, cambio: cambio, avisos: avisos };
+  return { ok: true, hoteis: hoteis, avisos: avisos };
+}
+function etapaFlex_(p, voos) {
+  if (!prop_('SERPAPI_KEY') || !usaVoo_(p) || !voos || !(voos.opcoes || []).length) return { ok: true, flex: null };
+  try { return { ok: true, flex: buscarFlex_(p, voos) }; } catch (e) { return { ok: true, flex: null }; }
+}
+function planejarAcao_(b) {
+  var r = prepararPlano_(b);
+  if (r.resp) return r.resp;
+  return { ok: true, criadoEm: Date.now(), pedido: r.texto, plano: r.plano, cambio: cambioDo_(r.plano), temSerp: !!prop_('SERPAPI_KEY'), usaVoo: usaVoo_(r.plano) };
+}
+function cotar_(b) {
+  var r = prepararPlano_(b);
+  if (r.resp) return r.resp;
+  var plano = r.plano;
+  var v = etapaVoos_(plano);
+  var menor = v.voos.opcoes.length ? Math.min.apply(null, v.voos.opcoes.map(custoVoo_)) : 0;
+  var h = etapaHoteis_(plano, menor);
+  var flex = b.flex !== false ? etapaFlex_(plano, v.voos).flex : null;
+  var avisos = v.avisos.concat(h.avisos);
+  if (!prop_('SERPAPI_KEY')) avisos.push('Sem SERPAPI_KEY: voos e hotéis não foram buscados.');
+  return { ok: true, criadoEm: Date.now(), pedido: r.texto, plano: plano, voos: v.voos, hoteis: h.hoteis, pacotes: montarPacotes_(plano, v.voos.opcoes, h.hoteis.lista), flex: flex, cambio: cambioDo_(plano), avisos: avisos };
 }
 
 function normOrc_(o) {
@@ -188,7 +224,10 @@ function planejar_(texto, b) {
     (anterior ? 'COTAÇÃO ANTERIOR (ajuste conforme o pedido e mantenha o resto):\n' + anterior + '\n' : '') +
     'PEDIDO: ' + texto + '\n\n' +
     'Devolva SOMENTE um JSON neste formato:\n' +
-    '{"pergunta":"só se for impossível saber o destino; senão vazio",\n' +
+    '{"modo":"cotar | comparar | descobrir",\n' +
+    '"comparar":["só no modo comparar: um pedido completo por destino, 2 ou 3, repetindo datas, pessoas, orçamento e origem do pedido original"],\n' +
+    '"descobrir":{"interesse":"praia|natureza|museus|historia|neve|popular","regiao":"Brasil|America do Sul|Caribe|Europa|America do Norte|qualquer","ida":"","volta":"","mes":0,"duracao":"fim de semana|uma semana|duas semanas"},\n' +
+    '"pergunta":"só se for impossível saber o destino no modo cotar; senão vazio",\n' +
     '"origem":{"cidade":"","pais":"Brasil","aeroportos":"todos os aeroportos úteis da cidade, códigos IATA de AEROPORTO separados por vírgula (São Paulo = GRU,CGH,VCP)","preferido":"código IATA se a pessoa preferir um aeroporto (Cumbica/Guarulhos = GRU, Congonhas = CGH, Viracopos = VCP); senão vazio"},\n' +
     '"destino":{"cidade":"","estado_ou_regiao":"","pais":"","aeroportos":"códigos IATA de aeroporto, até 2","lat":0,"lon":0,"resumo":"1-2 frases"},\n' +
     '"ida":"AAAA-MM-DD","volta":"AAAA-MM-DD","adultos":0,"criancas":0,"idades_criancas":[],\n' +
@@ -198,8 +237,12 @@ function planejar_(texto, b) {
     '  "volta":{"janelas":[[h_ini,h_fim]],"nao_antes":null,"nao_depois":null}},\n' +
     '"hotel":{"busca":"texto para o Google Hotéis, ex.: hotéis e pousadas em Florianópolis, SC (bairro só se o pedido citar)","estrelas_min":0,"observacao":""},\n' +
     '"moeda":{"codigo":"ISO 4217 do destino","nome":""},\n' +
+    '"voo_estimado":0,\n' +
+    '"bagagem":{"despachar":true,"por_trecho":{"LATAM":0,"GOL":0,"Azul":0,"padrao":0}},\n' +
+    '"pontos":[{"nome":"","tipo":"praia|centro|bairro|atração","lat":0,"lon":0}],\n' +
+    '"checklist":[{"grupo":"Documentos|Reservar antes|Levar na mala|Antes de sair","item":""}],\n' +
     '"estimativas":{"alimentacao":[econ,conforto],"transporte":[econ,conforto],"passeios":[econ,conforto],"outros":[econ,conforto]},\n' +
-    '"passeios":[{"nome":"","tipo":"","duracao":"","preco":0,"dica":""}],\n' +
+    '"passeios":[{"nome":"","tipo":"","duracao":"","preco":0,"dica":"","lat":0,"lon":0}],\n' +
     '"roteiro":[{"dia":"Dia 1 · qui 08/01","plano":""}],\n' +
     '"clima_tipico":"",\n' +
     '"dicas":[{"titulo":"","texto":""}],\n' +
@@ -207,7 +250,13 @@ function planejar_(texto, b) {
     '"seguro":{"obrigatorio":false,"texto":""},\n' +
     '"premissas":"o que você assumiu por falta de informação"}\n\n' +
     'Regras:\n' +
+    '- modo: "comparar" quando a pessoa cita 2 ou 3 destinos para escolher entre eles (ex.: "Floripa ou Porto de Galinhas?"); "descobrir" quando não diz o destino e descreve o tipo de viagem (ex.: "praia em janeiro até 7 mil"); senão "cotar". Nos modos comparar e descobrir, os outros campos podem ficar vazios.\n' +
+    '- descobrir.regiao: "Brasil" se a pessoa não falar de exterior. descobrir.mes: 1-12 (0 se der as datas exatas em ida/volta).\n' +
     '- Datas sem ano = próxima ocorrência a partir de hoje.\n' +
+    '- voo_estimado: estimativa em reais do voo de ida e volta para o grupo todo (usada só antes de chegar o preço real).\n' +
+    '- bagagem.despachar: ' + (b.mala === false ? 'false, salvo se a pessoa pedir mala despachada' : 'true, salvo se a pessoa disser "só mala de mão", "sem mala" ou parecido') + '. por_trecho: preço típico de 1 mala de 23 kg por pessoa por trecho, comprada antecipado, em reais, para as companhias que voam essa rota (0 se a tarifa econômica dessa rota já inclui); "padrao" para as demais.\n' +
+    '- pontos: 5 a 8 lugares-chave do destino para situar os hotéis no mapa (praias principais, centro, bairros bons para ficar), com coordenadas reais. Passeios também com lat/lon reais.\n' +
+    '- checklist: 12 a 18 itens práticos e específicos deste destino e época (documentos, o que reservar com antecedência, o que levar, o que fazer antes de sair de casa).\n' +
     '- orcamento: em reais, para a viagem toda do grupo. "uns 6, 7 mil" = min 6000, max 7000; "até 7 mil" = min 0, max 7000; sem valor = 0 e 0. inclui_alimentacao=false se a pessoa disser que o valor não inclui comida/alimentação.\n' +
     '- Horários de voo em horas decimais 0–24 (horário local de partida). "início da manhã" ≈ [5,9]; "tarde da noite" ≈ [20,24]; "madrugada" ≈ [0,5]; "final da tarde, começo da noite" ≈ [16,20]. "não depois das 22h" vira nao_depois: 22. Sem preferência: janelas [] e limites null.\n' +
     '- estimativas: TOTAIS em reais para o grupo inteiro, sem voo e sem hospedagem. alimentação = refeições do dia a dia; transporte local = Uber, táxi, transfer, carro alugado (se voo.usar=false, inclua aqui a ida e volta por terra); passeios = os listados; outros = gorjetas e pequenas compras. Preços realistas de alta temporada quando for o caso.\n' +
@@ -381,7 +430,8 @@ function aplicarPreferencias_(lista, pref, preferido, soDiretos, rotulo, avisos)
   return noLimite.sort(function (a, b) { return a.preco * (1 + a.pen) - b.preco * (1 + b.pen); }).slice(0, 10);
 }
 function paramsVoo_(p, de, para, data, extra) {
-  var o = { engine: 'google_flights', departure_id: de.replace(/\s/g, ''), arrival_id: para.replace(/\s/g, ''), outbound_date: data, adults: p.adultos, children: p.criancas || '', currency: 'BRL', hl: 'pt-br', gl: 'br' };
+  // bags = malas de mão: o preço já vem com a mala de mão de cada pessoa
+  var o = { engine: 'google_flights', departure_id: de.replace(/\s/g, ''), arrival_id: para.replace(/\s/g, ''), outbound_date: data, adults: p.adultos, children: p.criancas || '', bags: p.adultos + (p.criancas || 0), currency: 'BRL', hl: 'pt-br', gl: 'br' };
   for (var k in extra) o[k] = extra[k];
   return o;
 }
@@ -495,65 +545,80 @@ function qualHotel_(h) {
 function scoreVoo_(o, tier) {
   if (!o) return 0;
   var dir = (o.ida && o.ida.escalas === 0) && (!o.volta || o.volta.escalas === 0);
-  if (tier === 'eco') return o.preco * (1 + 0.5 * o.pen);
-  if (tier === 'ideal') return o.preco * (1 + 1.5 * o.pen) * (dir ? 1 : 1.25);
-  return o.pen * 10 + (dir ? 0 : 5) + ((o.ida && o.ida.duracao || 0) + (o.volta && o.volta.duracao || 0)) / 60 + o.preco / 100000;
+  var c = custoVoo_(o);
+  if (tier === 'eco') return c * (1 + 0.5 * o.pen);
+  if (tier === 'ideal') return c * (1 + 1.5 * o.pen) * (dir ? 1 : 1.25);
+  return o.pen * 10 + (dir ? 0 : 5) + ((o.ida && o.ida.duracao || 0) + (o.volta && o.volta.duracao || 0)) / 60 + c / 100000;
 }
 function montarPacotes_(p, opcoes, hoteis) {
   if (!hoteis.length) return [];
   var est = p.estimativas || {};
   var orc = p.orcamento;
   var nivel = { eco: 0, ideal: 0.5, luxo: 1 };
-  var noOrc = function (o, h, tier) { return (o ? o.preco : 0) + h.total + extrasOrc_(est, nivel[tier], orc); };
+  var noOrc = function (o, h, tier) { return custoVoo_(o) + h.total + extrasOrc_(est, nivel[tier], orc); };
   var cabe = function (t) { return !orc.max || t <= orc.max; };
   var vs = opcoes.length ? opcoes : [null];
   var ord = function (tier) { return vs.slice().sort(function (a, b) { return scoreVoo_(a, tier) - scoreVoo_(b, tier); }); };
   var querHostel = /hostel|albergue/i.test((p.hotel && p.hotel.busca || '') + ' ' + (p.hotel && p.hotel.observacao || ''));
-  var semHostel = function (h) { return querHostel || !/hostel|albergue/i.test(h.nome + ' ' + h.tipo); };
-  var base = hoteis.filter(semHostel);
+  var base = hoteis.filter(function (h) { return querHostel || !/hostel|albergue/i.test(h.nome + ' ' + h.tipo); });
   if (!base.length) base = hoteis;
+  var maisBarato = function (l) { return l.slice().sort(function (a, b) { return a.total - b.total; })[0] || null; };
+  var nota = function (h, n) { return !h.nota || h.nota >= n; };
+  var oE = ord('eco')[0], vI = ord('ideal').slice(0, 8), oL = ord('luxo')[0];
 
-  // Ideal (decidido primeiro, para o Econômico nunca sair melhor que ele):
-  // voos diretos nos horários pedidos + hotel muito bem avaliado, cabendo no orçamento
-  var combos = [];
-  ord('ideal').slice(0, 8).forEach(function (o) { base.forEach(function (h) { combos.push({ o: o, h: h, t: noOrc(o, h, 'ideal') }); }); });
-  var ref = orc.max || Math.max.apply(null, combos.map(function (c) { return c.t; }).concat([1]));
-  var bom = function (c) { return num_(c.h.nota) >= 4.2 || num_(c.h.estrelas) >= 4; };
-  var pool = combos.filter(function (c) { return cabe(c.t) && bom(c); });
-  if (!pool.length) pool = combos.filter(function (c) { return cabe(c.t); });
-  if (!pool.length) pool = combos;
-  var sc = function (c) { return qualHotel_(c.h) - 0.45 * c.t / ref - 0.6 * (c.o ? c.o.pen : 0); };
-  var pI = pool.sort(function (a, b) { return sc(b) - sc(a); })[0];
-  var qIdeal = pI ? qualHotel_(pI.h) : 0;
-
-  // Econômico: voo mais em conta (respeitando horários) + hotel bem avaliado (3,8+) mais barato que o do Ideal
-  var oE = ord('eco')[0];
-  var outros = base.filter(function (h) { return !pI || h.id !== pI.h.id; });
-  var candE = outros.filter(function (h) { return (!h.nota || h.nota >= 3.8) && (!pI || h.total < pI.h.total); });
-  if (!candE.length) candE = outros.filter(function (h) { return !pI || h.total < pI.h.total; });
-  if (!candE.length) candE = outros;
-  var hE = candE.slice().sort(function (a, b) { return a.total - b.total; })[0];
-
-  // Luxo: hotel melhor que o do Ideal e o voo mais confortável; se nada couber, o luxo mais acessível, mostrando quanto passa
-  var oL = ord('luxo')[0];
-  var usados = {}; if (pI) usados[pI.h.id] = true; if (hE) usados[hE.id] = true;
+  // Econômico: o hotel bem avaliado (3,8+) mais barato, com o voo mais em conta
+  var hE = maisBarato(base.filter(function (h) { return nota(h, 3.8); })) || maisBarato(base);
+  // Ideal: hotel melhor que o do Econômico, voo direto no horário pedido, cabendo no orçamento
+  var ideal = function (hRef) {
+    var combos = [];
+    vI.forEach(function (o) { base.forEach(function (h) {
+      if (h.id === hRef.id || qualHotel_(h) <= qualHotel_(hRef)) return;
+      var t = noOrc(o, h, 'ideal'), n = 0.5;
+      if (!cabe(t)) { t = custoVoo_(o) + h.total + extrasOrc_(est, 0, orc); n = 0; } // gastos do dia a dia no nível econômico para caber
+      combos.push({ o: o, h: h, t: t, n: n });
+    }); });
+    var tots = combos.map(function (c) { return c.t; }).sort(function (a, b) { return a - b; });
+    var ref = orc.max || tots[Math.floor(tots.length / 2)] || 1;
+    var sc = function (c) { return qualHotel_(c.h) - 0.45 * c.t / ref - 0.6 * (c.o ? c.o.pen : 0); };
+    var pool = combos.filter(function (c) { return cabe(c.t) && (num_(c.h.nota) >= 4.2 || num_(c.h.estrelas) >= 4); });
+    if (!pool.length) pool = combos.filter(function (c) { return cabe(c.t); });
+    if (!orc.max && !pool.length) pool = combos;
+    return pool.sort(function (a, b) { return sc(b) - sc(a); })[0] || null;
+  };
+  var pI = ideal(hE);
+  var avisoIdeal = '';
+  if (!pI) {
+    // nada melhor coube: o Econômico desce para um hotel mais simples, e o hotel dele vira o Ideal
+    var hMais = maisBarato(base.filter(function (h) { return h.id !== hE.id && h.total < hE.total && nota(h, 3.5); }));
+    var oI = vI[0];
+    if (hMais) {
+      var t1 = noOrc(oI, hE, 'ideal'), n1 = 0.5;
+      if (!cabe(t1)) { t1 = custoVoo_(oI) + hE.total + extrasOrc_(est, 0, orc); n1 = 0; }
+      pI = { o: oI, h: hE, t: t1, n: n1 }; hE = hMais;
+    }
+    if (!pI || !cabe(pI.t)) { pI = null; avisoIdeal = 'Com esse orçamento, não sobra espaço para um pacote melhor que o Econômico.'; }
+  }
+  // Luxo: hotel melhor que o do Ideal; se nenhum couber, o luxo mais acessível, mostrando quanto passa
+  var hRefL = pI ? pI.h : hE;
+  var usados = {}; usados[hE.id] = true; if (pI) usados[pI.h.id] = true;
   var livres = base.filter(function (h) { return !usados[h.id]; });
-  var candL = livres.filter(function (h) { return ehLuxo_(h) && qualHotel_(h) > qIdeal; });
-  if (!candL.length) candL = livres.filter(function (h) { return qualHotel_(h) > qIdeal; });
-  if (!candL.length) candL = livres;
+  var candL = livres.filter(function (h) { return ehLuxo_(h) && qualHotel_(h) > qualHotel_(hRefL); });
+  if (!candL.length) candL = livres.filter(function (h) { return qualHotel_(h) > qualHotel_(hRefL); });
   var lista = candL.map(function (h) { return { h: h, t: noOrc(oL, h, 'luxo') }; }).sort(function (a, b) { return qualHotel_(b.h) - qualHotel_(a.h) || a.t - b.t; });
   var dentro = lista.filter(function (c) { return cabe(c.t); });
   var pL = dentro[0] || lista.slice().sort(function (a, b) { return a.t - b.t; })[0];
 
   var pacotes = [];
-  if (hE) pacotes.push(fmtPacote_('Econômico', 'eco', 'O menor custo, sem abrir mão de lugar bem avaliado.', oE, hE, est, orc));
-  if (pI) pacotes.push(fmtPacote_('Ideal', 'ideal', bom(pI) ? 'Voo direto no horário que você pediu e hotel muito bem avaliado, dentro do orçamento.' : 'O melhor equilíbrio que coube no orçamento.', pI.o, pI.h, est, orc));
+  pacotes.push(fmtPacote_('Econômico', 'eco', nota(hE, 3.8) ? 'O menor custo, sem abrir mão de lugar bem avaliado.' : 'O menor custo possível, com hospedagem mais simples.', oE, hE, est, orc));
+  if (pI) pacotes.push(fmtPacote_('Ideal', pI.n === 0 ? 'ideal0' : 'ideal', (num_(pI.h.nota) >= 4.2 || num_(pI.h.estrelas) >= 4) ? 'Voo direto no horário que você pediu e hotel muito bem avaliado, dentro do orçamento.' : 'O melhor equilíbrio que coube no orçamento.', pI.o, pI.h, est, orc));
   if (pL) pacotes.push(fmtPacote_('Luxo', 'luxo', dentro.length || !orc.max ? 'O hotel mais sofisticado que coube, com os voos mais confortáveis.' : 'Nenhum luxo coube no orçamento: este é o mais acessível, para você ver quanto passa.', oL, pL.h, est, orc));
+  if (avisoIdeal) pacotes[0].aviso = avisoIdeal;
   return pacotes;
 }
 function fmtPacote_(nome, tier, descr, o, h, est, orc) {
-  var i = tier === 'eco' ? 0 : tier === 'ideal' ? 0.5 : 1;
-  var partes = { voo: o ? o.preco : 0, hospedagem: h.total };
+  var i = tier === 'eco' || tier === 'ideal0' ? 0 : tier === 'ideal' ? 0.5 : 1;
+  if (tier === 'ideal0') tier = 'ideal';
+  var partes = { voo: o ? o.preco : 0, bagagem: o ? num_(o.bagagem) : 0, hospedagem: h.total };
   EXTRAS_.forEach(function (k) { partes[k] = Math.round(nivel_(est[k], i)); });
   var total = Object.keys(partes).reduce(function (s, k) { return s + num_(partes[k]); }, 0);
   var noOrc = total - (orc.inclui_alimentacao ? 0 : partes.alimentacao);
@@ -652,7 +717,7 @@ function buscarFlex_(p, voos) {
   var temDireto = voos.opcoes.some(function (o) { return o.ida && o.ida.escalas === 0; });
   var params = {
     engine: 'google_flights_calendar', departure_id: p.origem.aeroportos.replace(/\s/g, ''), arrival_id: p.destino.aeroportos.replace(/\s/g, ''),
-    type: 1, date_range_start: ini, date_range_end: fim, round_trip_days: p.noites, adults: p.adultos, children: p.criancas || '',
+    type: 1, date_range_start: ini, date_range_end: fim, round_trip_days: p.noites, adults: p.adultos, children: p.criancas || '', bags: p.adultos + (p.criancas || 0),
     currency: 'BRL', hl: 'pt-br', gl: 'br', stops: temDireto ? 1 : '',
   };
   var hit = CacheService.getScriptCache().get(ck_(qs_(params)) + 'f');
@@ -759,4 +824,60 @@ function verificarPrecos() {
       gravarJson_(t.sh, it.linha, c);
     } catch (e) { Logger.log('Alerta ' + c.id + ': ' + e); }
   });
+}
+
+/* ======================= descobrir destinos ======================= */
+var AREAS_ = { 'brasil': '/m/015fr', 'america do sul': '/m/06n3y', 'caribe': '/m/0261m', 'europa': '/m/02j9z', 'america do norte': '/m/059g4' };
+var INTERESSES_ = { praia: '/m/0b3yr', natureza: '/g/11bc58l13w', museus: '/m/09cmq', historia: '/m/03g3w', neve: '/m/071k0' };
+function semAcento_(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+/** Uma busca no Google Travel Explore: destinos com preço real de voo e hotel a partir da origem. */
+function descobrir_(p, texto) {
+  if (!prop_('SERPAPI_KEY')) return { ok: false, error: 'Falta a SERPAPI_KEY para descobrir destinos.' };
+  var d = p.descobrir || {};
+  var adultos = Math.max(1, num_(p.adultos) || 2), criancas = Math.max(0, num_(p.criancas));
+  var orc = normOrc_(p.orcamento);
+  var origem = (p.origem && p.origem.aeroportos) || 'GRU,CGH,VCP';
+  var params = {
+    engine: 'google_travel_explore', departure_id: origem.replace(/\s/g, ''), currency: 'BRL', hl: 'pt-br', gl: 'br',
+    adults: adultos, children: criancas || '', bags: adultos + criancas, arrival_area_id: AREAS_[semAcento_(d.regiao)] || '', interest: INTERESSES_[semAcento_(d.interesse)] || '',
+  };
+  if (d.ida && d.volta && d.volta > d.ida && d.ida > hoje_()) { params.type = 1; params.outbound_date = d.ida; params.return_date = d.volta; }
+  else {
+    if (num_(d.mes) >= 1 && num_(d.mes) <= 12) params.month = num_(d.mes);
+    var dur = semAcento_(d.duracao);
+    params.travel_duration = /fim de semana/.test(dur) ? 1 : /duas/.test(dur) ? 3 : 2;
+  }
+  var hit = CacheService.getScriptCache().get(ck_(qs_(params)) + 'x');
+  var r = null;
+  if (hit) { try { r = JSON.parse(hit); } catch (e) { r = null; } }
+  if (!r) {
+    var res = serp_(params);
+    if (res.error) return { ok: false, error: 'Google Explorar: ' + res.error };
+    r = (res.destinations || []).map(function (x) {
+      var ida = x.start_date || '', volta = x.end_date || '';
+      var noites = ida && volta ? Math.round((new Date(volta) - new Date(ida)) / 864e5) : 0;
+      return {
+        nome: x.name, pais: x.country || '', aeroporto: x.destination_airport && x.destination_airport.code || '', ida: ida, volta: volta, noites: noites,
+        voo: num_(x.flight_price), hotelNoite: num_(x.hotel_price), duracao: num_(x.flight_duration), escalas: num_(x.number_of_stops),
+        cia: x.airline || '', foto: x.thumbnail || '', link: x.link || '', lat: x.gps_coordinates && x.gps_coordinates.latitude, lon: x.gps_coordinates && x.gps_coordinates.longitude,
+      };
+    }).filter(function (x) { return x.voo > 0; });
+    try { CacheService.getScriptCache().put(ck_(qs_(params)) + 'x', JSON.stringify(r), CACHE_HORAS * 3600); } catch (e) { /* sem cache */ }
+  }
+  r.forEach(function (x) { x.vooHotel = x.voo + x.hotelNoite * x.noites; x.cabe = !orc.max || x.vooHotel <= orc.max * 0.75; });
+  r.sort(function (a, b) { return (b.cabe - a.cabe) || (a.escalas === 0 ? 0 : 1) - (b.escalas === 0 ? 0 : 1) || a.vooHotel - b.vooHotel; });
+  return { ok: true, descobrir: { pedido: texto, criterios: d, origem: (p.origem && p.origem.cidade) || 'São Paulo', adultos: adultos, criancas: criancas, orcamento: orc, destinos: r.slice(0, 12) } };
+}
+
+/* ======================= diagnóstico (assistente de configuração) ======================= */
+function diagnostico_() {
+  var out = { ok: true, gemini: { ok: false, msg: '' }, serpapi: { ok: false, msg: '' }, planilha: { ok: false, msg: '' }, gatilho: { ok: false, msg: '' }, ntfy: { ok: !!prop_('NTFY_TOPIC'), msg: prop_('NTFY_TOPIC') ? 'Tópico configurado' : 'Opcional: só para alertas de preço' } };
+  if (!prop_('GEMINI_KEY')) out.gemini.msg = 'Falta a propriedade GEMINI_KEY';
+  else { try { gemini_('Responda só com a palavra ok.', false); out.gemini = { ok: true, msg: 'Chave funcionando' }; } catch (e) { out.gemini.msg = String(e.message || e); } }
+  if (!prop_('SERPAPI_KEY')) out.serpapi.msg = 'Falta a propriedade SERPAPI_KEY';
+  else { var c = cotaSerp_(); out.serpapi = c.ok ? { ok: true, msg: num_(c.restantes) + ' buscas restantes este mês' } : { ok: false, msg: c.error || 'Chave recusada' }; }
+  try { cotSheet_(getSs_()); out.planilha = { ok: true, msg: 'Aba cotacoes pronta' }; } catch (e) { out.planilha.msg = String(e.message || e); }
+  var tem = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'verificarPrecos'; });
+  out.gatilho = tem ? { ok: true, msg: 'Conferência diária às 9h ativa' } : { ok: false, msg: 'Rode a função instalar de novo no Apps Script' };
+  return out;
 }

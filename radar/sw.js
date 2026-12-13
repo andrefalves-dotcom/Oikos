@@ -1,5 +1,5 @@
 /* Radar de viagem — service worker: abre offline com a última cotação */
-const VERSION = 'radar-1.1.0';
+const VERSION = 'radar-1.2.0';
 const SHELL = [
   './', './index.html', './css/styles.css', './manifest.webmanifest',
   './core.js', './views.js', './exemplo.js', './app.js',

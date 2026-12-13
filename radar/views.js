@@ -33,7 +33,8 @@
     'Floripa de 08/01 a 15/01 saindo de Cumbica, 2 pessoas, uns 6 a 7 mil sem contar alimentação. Ida cedo ou tarde da noite, volta no fim da tarde, nunca depois das 22h',
     'Uma semana em Porto de Galinhas em fevereiro, casal, até R$ 9 mil',
     '5 dias em Buenos Aires em março, 2 adultos, hotel em Palermo',
-    'Fim de semana em Gramado saindo de SP, econômico',
+    'Praia no Nordeste em fevereiro, uma semana, casal, até R$ 8 mil',
+    'Floripa ou Porto de Galinhas de 08/01 a 15/01, 2 pessoas, até 7 mil?',
   ];
 
   /* ---------- Viajar ---------- */
@@ -41,7 +42,8 @@
   <section class="hero ${st.cot && !st.cot.exemplo ? 'compacto' : ''}"><div class="wrap">
     <div>
       <h1>Para onde vamos?</h1>
-      <p class="lead">Diga destino, datas, quantas pessoas, quanto quer gastar e o horário que prefere voar. O Radar busca voos e hotéis com preço real e monta três pacotes: Econômico, Ideal e Luxo.</p>
+      <p class="lead">Diga destino, datas, quantas pessoas, quanto quer gastar e o horário que prefere voar. O Radar busca voos e hotéis com preço real e monta três pacotes: Econômico, Ideal e Luxo. Sem destino certo? Peça "praia em janeiro até 7 mil". Em dúvida entre dois? "Floripa ou Porto de Galinhas?"</p>
+      ${R.conectado() ? '' : '<a class="setup" href="#/configurar"><b>Falta conectar o app.</b> Configure em uns 15 minutos, com o passo a passo →</a>'}
       <form class="box" id="fBusca">
         <label for="q" class="hide">Seu pedido de viagem</label>
         <textarea id="q" placeholder="Ex.: Floripa de 08/01 a 15/01 saindo de Cumbica, 2 pessoas, uns 6 a 7 mil sem alimentação">${esc(st.rascunho || '')}</textarea>
@@ -80,11 +82,12 @@
     return `<button class="pac ${sel ? 'on' : ''}" data-act="pac" data-i="${i}" aria-pressed="${sel}">
       <span class="nome">${esc(p.nome)}${p.alterado ? ' · personalizado' : ''}</span>
       <span class="total">${brl(orc.inclui_alimentacao ? p.total : p.noOrcamento)}</span>
-      <span class="small muted">${orc.inclui_alimentacao ? 'Viagem completa' : 'Sem alimentação · com ela, ' + brl(p.total)}</span>
+      <span class="small muted">${orc.inclui_alimentacao ? 'Viagem completa' : 'Sem alimentação · com ela, ' + brl(p.total)} · ${R.parcela(orc.inclui_alimentacao ? p.total : p.noOrcamento)}</span>
       ${orc.max ? `<div class="orc"><div class="track"><div class="fill ${p.folga < 0 ? 'over' : ''}" style="width:${pct.toFixed(0)}%"></div></div></div>` : ''}
       ${fol}
-      <span class="linha"><span class="ic">${ICON.plane}</span><span>${resumoVoo(p.voo)}${p.voo ? '<br><b>' + brl(p.voo.preco) + '</b>' : ''}</span></span>
-      ${h ? `<span class="linha">${httpsOnly(h.foto) ? `<img src="${esc(h.foto)}" alt="" loading="lazy">` : `<span class="ic">${ICON.bed}</span>`}<span><b>${esc(h.nome)}</b><br>${h.estrelas ? h.estrelas + '★ · ' : ''}${h.nota ? 'nota ' + String(h.nota).replace('.', ',') + ' · ' : ''}${brl(h.total)}</span></span>` : ''}
+      <span class="linha"><span class="ic">${ICON.plane}</span><span>${resumoVoo(p.voo)}${p.voo ? '<br><b>' + brl(p.voo.preco + num(p.voo.bagagem)) + '</b>' + (num(p.voo.bagagem) ? ' <span class="muted">com mala</span>' : '') : ''}</span></span>
+      ${h ? `<span class="linha">${httpsOnly(h.foto) ? `<img src="${esc(h.foto)}" alt="" loading="lazy">` : `<span class="ic">${ICON.bed}</span>`}<span><b>${esc(h.nome)}</b><br>${h.estrelas ? h.estrelas + '★ · ' : ''}${h.nota ? 'nota ' + String(h.nota).replace('.', ',') + ' · ' : ''}${brl(h.total)}${R.perto(cot, h) ? '<br><span class="muted">a ' + esc(R.perto(cot, h).txt) + '</span>' : ''}</span></span>` : ''}
+      ${p.aviso ? `<span class="small" style="color:var(--coral-ink)">${esc(p.aviso)}</span>` : ''}
       <span class="small muted">${esc(p.descricao)}</span>
     </button>`;
   };
@@ -99,6 +102,7 @@
     <div class="card ${opts.sel ? 'sel' : ''}">
       ${V.leg(o.ida, 'Ida')}${o.volta ? '<hr style="border:0;border-top:1px dashed var(--line);margin:4px 0;width:100%">' + V.leg(o.volta, 'Volta') : ''}
       <div class="price">${brl(o.preco)} <small>${cot.voos.modo === 'trechos' ? 'ida + volta, total para ' + (cot.plano.adultos + cot.plano.criancas) + ' pessoas' : 'ida e volta, total do grupo'}</small></div>
+      ${num(o.bagagem) ? `<div class="k">+ ${brl(o.bagagem)} de mala despachada (1 por pessoa, ida e volta · estimativa). Mala de mão já incluída.</div>` : (cot.voos.mala && cot.voos.mala.despachar === false ? '<div class="k">Só mala de mão (incluída no preço).</div>' : '')}
       ${o.pen > 0.3 ? '<span class="pill c">Fora do horário preferido</span>' : o.pen === 0 ? '<span class="pill">No horário que você pediu</span>' : ''}
       ${opts.trocar ? `<div class="foot"><button class="btn sm ${opts.sel ? '' : 'sea'}" data-act="usarVoo" data-id="${esc(o.id)}" ${opts.sel ? 'disabled' : ''}>${opts.sel ? 'No pacote' : 'Usar este voo'}</button></div>` : ''}
     </div>`;
@@ -121,6 +125,7 @@
       <h4>${esc(h.nome)}</h4>
       ${h.nota ? `<div class="k">Nota ${String(h.nota).replace('.', ',')} · ${num(h.avaliacoes).toLocaleString('pt-BR')} avaliações</div>` : ''}
       <div class="price">${brl(h.total)} <small>${cot.plano.noites} noites · ${brl(h.diaria)}/noite</small></div>
+      ${R.perto(cot, h) ? `<div class="k">A ${esc(R.perto(cot, h).txt)} (em linha reta)</div>` : ''}
       ${h.comodidades && h.comodidades.length ? `<div class="k">${h.comodidades.slice(0, 5).map(esc).join(' · ')}</div>` : ''}
       <div class="foot">${opts.trocar ? `<button class="btn sm ${opts.sel ? '' : 'sea'}" data-act="usarHotel" data-id="${esc(h.id)}" ${opts.sel ? 'disabled' : ''}>${opts.sel ? 'No pacote' : 'Usar este hotel'}</button>` : linkHotel(cot, h)}</div>
     </div>`;
@@ -149,13 +154,15 @@
           <button class="btn sm sea" data-act="salvar">Salvar</button>
           <button class="btn sm" data-act="whatsapp">WhatsApp</button>
           <button class="btn sm" data-act="compartilhar">Compartilhar</button>
+          <button class="btn sm" data-act="oikos">Guardar no Oikos</button>
           <button class="btn sm" data-act="falarPacote">Ouvir</button>
           ${p.alterado ? '<button class="btn sm" data-act="desfazer">Desfazer trocas</button>' : ''}
         </div>
       </header>
       <div style="margin-top:16px">${barra(p.partes, p.total)}</div>
       <div style="margin-top:10px">${legenda(p.partes)}</div>
-      <p class="small muted" style="margin:10px 0 0">Voo e hotel com preço real do Google Voos e do Google Hotéis na hora da busca. Alimentação, transporte local, passeios e outros são estimativas${orc.inclui_alimentacao ? '' : '; a alimentação fica fora da conta do seu orçamento'}.</p>
+      <p class="small" style="margin:10px 0 0"><b>${brl(p.total)}</b> · ${R.parcela(p.total)} <span class="muted">(se o site parcelar sem juros)</span></p>
+      <p class="small muted" style="margin:10px 0 0">Voo e hotel com preço real do Google Voos e do Google Hotéis na hora da busca. Mala despachada, alimentação, transporte local, passeios e outros são estimativas${orc.inclui_alimentacao ? '' : '; a alimentação fica fora da conta do seu orçamento'}.</p>
       <div class="cols">
         <section>
           <header style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><h4 style="font-size:18px">Voos</h4>${p.voo && opsVoo.length > 1 ? `<button class="btn sm" data-act="trocar" data-o="voo">${ui.trocar === 'voo' ? 'Fechar' : 'Trocar voo'}</button>` : ''}</header>
@@ -195,11 +202,13 @@
       ${cot.voos && cot.voos.erro && !(cot.voos.opcoes || []).length ? `<div class="note">${esc(cot.voos.erro)}</div>` : ''}
       ${cot.hoteis && cot.hoteis.erro && !(cot.hoteis.lista || []).length ? `<div class="alert">${esc(cot.hoteis.erro)}</div>` : ''}
 
+      ${cot.etapas && cot.etapas.pacotes !== 'ok' ? V.etapas(cot) : ''}
       ${(cot.pacotes || []).length ? `<section class="sec"><header><h3>Pacotes</h3><span class="small muted">Toque num pacote para ver os detalhes</span></header>
         <div class="pacs">${cot.pacotes.map((_, i) => V.pacCard(cot, i, i === sel)).join('')}</div></section>
         ${V.detalhe(cot, sel, ui)}` : ''}
 
       ${V.flex(cot)}
+      ${V.mapa(cot)}
 
       <section class="sec"><header><h3>Tempo</h3><span class="small muted" id="wxFonte"></span></header><div class="wx" id="wx"><span class="muted small">Carregando previsão…</span></div>${pl.clima_tipico ? `<div class="note"><b>Costuma ser assim:</b> ${esc(pl.clima_tipico)}</div>` : ''}</section>
 
@@ -223,12 +232,44 @@
           <div class="foot"><a class="lk pri" target="_blank" rel="noopener" href="https://www.segurospromo.com.br/">Seguros Promo</a><a class="lk" target="_blank" rel="noopener" href="https://www.google.com/search?q=${g('seguro viagem ' + pl.destino.cidade + ' ' + pax + ' pessoas')}">Comparar no Google</a></div></div>
       </div></section>
 
+      ${V.checklist(cot)}
       ${(pl.dicas || []).length ? `<section class="sec"><header><h3>Antes de ir</h3></header><div class="tips">${pl.dicas.map((t) => `<div class="tip"><strong>${esc(t.titulo)}</strong>${esc(t.texto)}</div>`).join('')}</div></section>` : ''}
 
-      ${cot.exemplo ? '' : `<section class="refine"><h3>Ajustar esta cotação</h3><form id="fAjuste"><label for="qAjuste" class="hide">Ajuste</label><input id="qAjuste" placeholder="Ex.: hotel mais perto da praia, mesma faixa de preço"><button class="btn pri">Ajustar</button></form>
+      ${cot.exemplo || (cot.etapas && cot.etapas.pacotes !== 'ok') ? '' : `<section class="refine"><h3>Ajustar esta cotação</h3><form id="fAjuste"><label for="qAjuste" class="hide">Ajuste</label><input id="qAjuste" placeholder="Ex.: hotel mais perto da praia, mesma faixa de preço"><button class="btn pri">Ajustar</button></form>
         <div class="chips">${['Só hotéis com café da manhã', 'Hotel pé na areia', 'Volta um dia depois', 'Corte 10% do total', 'Somos 3 pessoas'].map((t) => `<button type="button" class="chip" data-ajuste="${esc(t)}">${esc(t)}</button>`).join('')}</div></section>`}
     </div></div>`;
   };
+  V.etapas = (cot) => {
+    const e = cot.etapas || {};
+    const st = (k, rot, ok) => `<span class="step ${e[k] === 'ok' ? 'done' : e[k] === 'erro' ? 'err' : e[k] === 'esperando' ? '' : 'now'}">${e[k] === 'ok' ? ok : e[k] === 'erro' ? rot + ': falhou' : rot + '…'}</span>`;
+    const nv = cot.voos ? (cot.voos.opcoes || []).length : 0, nh = cot.hoteis ? (cot.hoteis.lista || []).length : 0;
+    return `<div class="status"><div class="spin" aria-hidden="true"></div><strong>Roteiro pronto. Buscando preços reais…</strong><div class="steps">
+      ${st('voos', 'Buscando voos', nv + ' combinações de voo')}${st('hoteis', 'Buscando hotéis', nh + ' hotéis')}${st('pacotes', 'Montando pacotes', 'Pacotes prontos')}</div>
+      <span class="small">Enquanto isso, veja o roteiro, o mapa e o tempo aqui embaixo.</span></div>`;
+  };
+
+  V.mapa = (cot) => {
+    const pl = cot.plano;
+    const temH = (cot.hoteis && cot.hoteis.lista || []).some((h) => num(h.lat));
+    if (!temH && !(pl.pontos || []).some((p) => num(p.lat))) return '';
+    return `<section class="sec"><header><h3>Onde ficam</h3><span class="small muted">Distâncias em linha reta</span></header>
+      <div class="mapa" id="mapa" role="img" aria-label="Mapa com hotéis, praias e passeios"></div>
+      <div class="leg" style="margin-top:8px"><div><i style="background:#ff5d4a;border-radius:50%"></i>Hotéis dos pacotes</div><div><i style="background:#1b7f86;border-radius:50%"></i>Outros hotéis</div><div><i style="background:#ffb547;border-radius:50%"></i>Praias e bairros</div><div><i style="background:#9a8ac2;border-radius:50%"></i>Passeios</div></div>
+    </section>`;
+  };
+
+  V.checklist = (cot) => {
+    const itens = (cot.plano.checklist || []).filter((x) => x && x.item);
+    if (!itens.length) return '';
+    const marc = (R.get('checks', {})[R.chaveCot(cot)]) || {};
+    const grupos = [...new Set(itens.map((x) => x.grupo || 'Outros'))];
+    const feitos = itens.filter((_, i) => marc[i]).length;
+    return `<section class="sec"><header><h3>Checklist da viagem</h3><span class="small muted">${feitos} de ${itens.length} feitos · fica salvo neste aparelho</span></header>
+      <div class="orc" style="margin-bottom:14px"><div class="track"><div class="fill" style="width:${(feitos / itens.length * 100).toFixed(0)}%"></div></div></div>
+      <div class="tips">${grupos.map((g) => `<div><strong style="display:block;margin-bottom:6px">${esc(g)}</strong>${itens.map((x, i) => (x.grupo || 'Outros') !== g ? '' : `<label class="ck"><input type="checkbox" data-act="check" data-i="${i}" ${marc[i] ? 'checked' : ''}><span>${esc(x.item)}</span></label>`).join('')}</div>`).join('')}</div>
+    </section>`;
+  };
+
   V.flex = (cot) => {
     const f = cot.flex, pl = cot.plano;
     if (!f || !(f.dias || []).length) return '';
@@ -299,6 +340,7 @@
     const voz = R.get('voz', { rate: 1.05, nome: '' });
     return `<div class="wrap res">
       <h2 style="font-size:32px">Ajustes</h2>
+      <a class="setup light" href="#/configurar"><b>Configuração guiada</b> · passo a passo e diagnóstico das chaves →</a>
       <section class="panel"><h3>Conexão com o seu backend</h3>
         <p class="small muted">A URL do App da Web e a chave de acesso aparecem quando você instala o script na planilha (passo a passo no LEIA-ME).</p>
         <form class="form" id="fConexao">
@@ -312,6 +354,8 @@
         <form class="form" id="fPadrao">
           <label>Cidade de saída<input id="pOrigem" value="${esc(c.origem)}"><span class="hint">Usada quando o pedido não diz de onde sai.</span></label>
           <label>Quantas pessoas<input id="pPessoas" type="number" min="1" max="9" value="${num(c.pessoas)}"></label>
+          <label class="chk"><input id="pMala" type="checkbox" ${c.mala !== false ? 'checked' : ''}> Despachar 1 mala por pessoa<span class="hint">Soma a mala despachada no preço do voo. No pedido, "só mala de mão" muda isso para aquela cotação.</span></label>
+          <label>Parcelas para simular<input id="pParcelas" type="number" min="1" max="24" value="${num(c.parcelas) || 10}"><span class="hint">Mostra "ou 10x de…" nos pacotes. É só a conta; juros dependem do site.</span></label>
           <label class="chk"><input id="pFlex" type="checkbox" ${c.flex !== false ? 'checked' : ''}> Comparar datas ±3 dias<span class="hint">Mostra se sair um pouco antes ou depois fica mais barato. Gasta 1 busca a mais por cotação.</span></label>
           <button class="btn sea">Salvar</button>
         </form>
@@ -336,6 +380,83 @@
         <p id="cotaTxt">${esc(st.cota || '')}</p>
         <button class="btn" data-act="cota">Ver buscas restantes</button>
       </section>
+    </div>`;
+  };
+
+  /* ---------- descobrir destinos ---------- */
+  const INTERESSE = { praia: 'praia', natureza: 'natureza', museus: 'museus', historia: 'história', neve: 'neve', popular: 'destinos populares' };
+  V.descobrir = (d) => {
+    const c = d.criterios || {}, orc = d.orcamento || {};
+    const pax = num(d.adultos) + num(d.criancas);
+    return `<div class="res"><div class="wrap">
+      <section class="sum"><div><h2>Para onde ir?</h2>
+        <div class="meta">${esc(INTERESSE[c.interesse] || 'Destinos')}${c.regiao && c.regiao !== 'qualquer' ? ' · ' + esc(c.regiao) : ''}${c.mes ? ' · ' + esc(new Date(2027, num(c.mes) - 1, 1).toLocaleDateString('pt-BR', { month: 'long' })) : ''} · saindo de ${esc(d.origem)} · ${pax} pessoa${pax > 1 ? 's' : ''}${orc.max ? ' · até ' + brl(orc.max) : ''}</div>
+        <p>Preços reais do Google Explorar: voo de ida e volta para o grupo e hotel por noite. Toque em <b>Montar pacotes</b> para cotar o destino completo (Econômico, Ideal e Luxo).</p></div></section>
+      ${(d.destinos || []).length ? `<div class="grid" style="margin-top:20px">${d.destinos.map((x, i) => `<div class="card dest">
+        ${httpsOnly(x.foto) ? `<img class="hfoto" src="${esc(x.foto)}" alt="" loading="lazy">` : ''}
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${x.cabe ? '<span class="pill">Cabe no orçamento</span>' : orc.max ? '<span class="pill c">Apertado</span>' : ''}${x.escalas === 0 ? '<span class="pill">Voo direto</span>' : ''}</div>
+        <h4>${esc(x.nome)}${x.pais && !/brasil/i.test(x.pais) ? ', ' + esc(x.pais) : ''}</h4>
+        <div class="k">${esc(data(x.ida, { weekday: 'short', day: 'numeric', month: 'short' }))} a ${esc(data(x.volta, { weekday: 'short', day: 'numeric', month: 'short' }))} · ${num(x.noites)} noites</div>
+        <div class="price">${brl(x.vooHotel)} <small>voo + hotel</small></div>
+        <div class="k">Voo ${brl(x.voo)}${x.cia ? ' · ' + esc(x.cia) : ''} · ${x.escalas ? x.escalas + ' parada' : 'direto'}${x.duracao ? ' · ' + dur(x.duracao) : ''}<br>Hotel a partir de ${brl(x.hotelNoite)}/noite</div>
+        <div class="foot"><button class="btn sm pri" data-act="montarDestino" data-i="${i}">Montar pacotes</button>${httpsOnly(x.link) ? `<a class="lk" href="${esc(x.link)}" target="_blank" rel="noopener">Google</a>` : ''}</div>
+      </div>`).join('')}</div>
+      <p class="small muted" style="margin-top:12px">Comida, passeios e transporte ficam de fora desse valor; eles entram quando você monta os pacotes.</p>` : '<div class="note">O Google Explorar não trouxe destinos para esses critérios. Tente outro mês ou região.</div>'}
+    </div></div>`;
+  };
+
+  /* ---------- comparar destinos ---------- */
+  V.comparar = (cmp) => {
+    const prontos = cmp.itens.filter((x) => x.cot && (x.cot.pacotes || []).length);
+    const ideal = (x) => { const c = x.cot; const i = c.pacotes.findIndex((p) => p.tier === 'ideal'); return i >= 0 ? i : Math.min(1, c.pacotes.length - 1); };
+    const maxT = Math.max(1, ...prontos.map((x) => R.pacoteAtual(x.cot, ideal(x)).total));
+    return `<div class="res"><div class="wrap">
+      <section class="sum"><div><h2>Comparando destinos</h2><div class="meta">${esc(cmp.pedido)}</div>
+      <p>Cada destino foi cotado por completo, com voos e hotéis reais. Toque em <b>Ver detalhes</b> para abrir os pacotes de um deles.</p></div></section>
+      ${prontos.length >= 2 ? `<section class="panel"><h3>Pacote Ideal de cada um</h3><div class="cmp">${prontos.map((x) => { const p = R.pacoteAtual(x.cot, ideal(x)); return `<div class="rowc"><div><b>${esc(x.cot.plano.destino.cidade)}</b><div class="small muted">${esc(p.nome)}${p.folga !== null ? ' · ' + (p.folga >= 0 ? 'sobram ' + brl(p.folga) : 'passa ' + brl(-p.folga)) : ''}</div></div>
+        <div class="bar" style="height:18px;width:${(p.total / maxT * 100).toFixed(1)}%">${R.PARTES.filter(([k]) => num(p.partes[k]) > 0).map(([k, n, c]) => `<span style="width:${(num(p.partes[k]) / p.total * 100).toFixed(1)}%;background:${c}" title="${n}: ${brl(p.partes[k])}"></span>`).join('')}</div>
+        <div class="price" style="text-align:right">${brl(p.total)}</div></div>`; }).join('')}</div></section>` : ''}
+      <div class="cmpcols" style="margin-top:18px">${cmp.itens.map((x, k) => {
+        if (!x.cot || !(x.cot.pacotes || []).length) return `<div class="card"><h4>${esc(x.titulo || x.pedido)}</h4>${x.erro ? `<div class="alert" style="margin:0">${esc(x.erro)}</div>` : `<div class="status" style="margin:0"><div class="spin"></div><span>${esc(x.status || 'Cotando…')}</span></div>`}</div>`;
+        const c = x.cot, pl = c.plano;
+        return `<div class="card"><h4>${esc(pl.destino.cidade)}${pl.destino.estado_ou_regiao ? ', ' + esc(pl.destino.estado_ou_regiao) : ''}</h4>
+          <div class="k">${esc(data(pl.ida))} a ${esc(data(pl.volta))} · ${pl.noites} noites</div>
+          ${c.pacotes.map((_, i) => { const p = R.pacoteAtual(c, i); return `<div class="linha2"><span>${esc(p.nome)}</span><b>${brl(p.total)}</b>${p.folga !== null && p.folga < 0 ? '<span class="pill c">passa</span>' : ''}</div>`; }).join('')}
+          ${(() => { const p = R.pacoteAtual(c, ideal(x)); return `<div class="k">Ideal: ${p.voo ? esc(p.voo.ida.cia) + (p.voo.ida.escalas ? ' com parada' : ' direto') + ' · ' : ''}${p.hotel ? esc(p.hotel.nome) + (p.hotel.nota ? ' (nota ' + String(p.hotel.nota).replace('.', ',') + ')' : '') : ''}</div>`; })()}
+          ${pl.clima_tipico ? `<div class="k">${esc(pl.clima_tipico)}</div>` : ''}
+          <div class="foot"><button class="btn sm sea" data-act="abrirComparado" data-i="${k}">Ver detalhes</button></div></div>`;
+      }).join('')}</div>
+    </div></div>`;
+  };
+
+  /* ---------- configuração guiada ---------- */
+  V.configurar = (st) => {
+    const c = R.cfg(), d = st.diag;
+    const ok = (x) => `<span class="dot ${x ? 'ok' : 'err'}"></span>`;
+    const passo = (n, titulo, corpo, feito) => `<li class="passo ${feito ? 'feito' : ''}"><span class="num">${feito ? '✓' : n}</span><div><h4>${titulo}</h4>${corpo}</div></li>`;
+    return `<div class="wrap res">
+      <h2 style="font-size:32px">Configuração guiada</h2>
+      <p class="muted">São 6 passos, uns 15 minutos. Dá para fazer no celular, mas o editor do Apps Script é mais confortável no computador. As chaves ficam no seu script do Google, nunca no app.</p>
+      <ol class="passos">
+        ${passo(1, 'Pegue as duas chaves', `<p>Copie e guarde num lugar seguro:</p><div class="links"><a class="lk pri" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Chave do Gemini</a><a class="lk pri" href="https://serpapi.com/users/sign_up" target="_blank" rel="noopener">Criar conta SerpApi</a><a class="lk" href="https://serpapi.com/manage-api-key" target="_blank" rel="noopener">Chave SerpApi</a></div><p class="small muted">O plano grátis da SerpApi não pede cartão. No Gemini, clique em Create API key.</p>`, d && d.gemini.ok && d.serpapi.ok)}
+        ${passo(2, 'Crie a planilha e cole o código', `<p>Abra uma planilha nova, dê o nome <b>Radar de viagem — dados</b> e vá em <b>Extensões → Apps Script</b>. Apague o que estiver lá e cole o código.</p><div class="links"><a class="lk pri" href="https://sheets.new" target="_blank" rel="noopener">Nova planilha</a><button class="btn sm sea" data-act="copiarCodigo">Copiar o código</button></div>`, !!d)}
+        ${passo(3, 'Guarde as chaves no script', `<p>No Apps Script, abra ⚙️ <b>Configurações do projeto</b>. Em <b>Fuso horário</b>, escolha São Paulo. Em <b>Propriedades do script</b>, adicione:</p><div class="links"><button class="btn sm" data-act="copiarTxt" data-t="GEMINI_KEY">GEMINI_KEY</button><button class="btn sm" data-act="copiarTxt" data-t="SERPAPI_KEY">SERPAPI_KEY</button></div><p class="small muted">Toque para copiar o nome. O valor é a chave do passo 1.</p>`, d && d.gemini.ok && d.serpapi.ok)}
+        ${passo(4, 'Rode a instalação', `<p>No editor, escolha a função <b>instalar</b> e clique em <b>Executar</b>. Autorize: <i>Revisar permissões → sua conta → Avançado → Acessar → Permitir</i>. A <b>chave de acesso do app</b> aparece na aba <b>_Radar</b> da planilha.</p>`, d && d.planilha.ok && d.gatilho.ok)}
+        ${passo(5, 'Publique como App da Web', `<p><b>Implantar → Nova implantação →</b> tipo <b>App da Web</b>. Executar como: <b>Eu</b>. Quem pode acessar: <b>Qualquer pessoa</b>. Copie a URL que termina em <code>/exec</code>.</p>`, R.conectado())}
+        ${passo(6, 'Conecte aqui', `<form class="form" id="fConexao" style="margin-top:8px">
+            <label>URL do App da Web<input id="cUrl" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(c.url)}" autocomplete="off"></label>
+            <label>Chave de acesso<input id="cKey" type="password" value="${esc(c.key)}" autocomplete="off"></label>
+            <div class="links"><button class="btn sea">Conectar e testar</button>${R.conectado() ? '<button type="button" class="btn" data-act="diagnostico">Testar de novo</button>' : ''}</div></form>
+            ${st.diagMsg ? `<p class="small">${st.diagMsg}</p>` : ''}
+            ${d ? `<ul class="diag">
+              <li>${ok(d.gemini.ok)}<b>Gemini</b> · ${esc(d.gemini.msg)}</li>
+              <li>${ok(d.serpapi.ok)}<b>SerpApi</b> · ${esc(d.serpapi.msg)}</li>
+              <li>${ok(d.planilha.ok)}<b>Planilha</b> · ${esc(d.planilha.msg)}</li>
+              <li>${ok(d.gatilho.ok)}<b>Alertas diários</b> · ${esc(d.gatilho.msg)}</li>
+              <li><span class="dot ${d.ntfy.ok ? 'ok' : ''}"></span><b>ntfy</b> · ${esc(d.ntfy.msg)}</li></ul>
+              ${d.gemini.ok && d.serpapi.ok && d.planilha.ok ? '<a class="btn pri" href="#/viajar">Tudo pronto: fazer a primeira cotação</a>' : ''}` : ''}`, d && d.gemini.ok && d.serpapi.ok && d.planilha.ok)}
+      </ol>
+      <p class="small muted">Mudou o código depois? No Apps Script: <i>Implantar → Gerenciar implantações → ✏️ → Versão: Nova versão</i>. A URL continua a mesma.</p>
     </div>`;
   };
 

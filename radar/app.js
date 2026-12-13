@@ -2,7 +2,7 @@
 (() => {
   const { esc, brl, num, data } = R;
   const main = document.getElementById('main');
-  const st = { rota: 'viajar', cot: R.get('ultima', null), ui: { pac: 1, trocar: '' }, carregando: false, passo: 0, erro: '', pergunta: '', salvas: R.get('salvas', []), marcadas: [], ajustes: {}, rascunho: '' };
+  const st = { rota: 'viajar', modo: 'cotacao', cot: R.get('ultima', null), ui: { pac: 1, trocar: '' }, carregando: false, passo: 0, erro: '', pergunta: '', salvas: R.get('salvas', []), marcadas: [], ajustes: {}, rascunho: '', descobrir: null, comparacao: null, vindoDe: '', cfgTela: {} };
   if (!st.cot) st.cot = window.EXEMPLO || null;
 
   /* ---------- render ---------- */
@@ -10,6 +10,7 @@
     document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === st.rota));
     if (st.rota === 'salvas') main.innerHTML = V.salvas(st.salvas, st.marcadas);
     else if (st.rota === 'ajustes') main.innerHTML = V.ajustes(st.ajustes);
+    else if (st.rota === 'configurar') main.innerHTML = V.configurar(st.cfgTela);
     else {
       const q = document.getElementById('q');
       if (q) st.rascunho = q.value;
@@ -17,15 +18,20 @@
         (st.carregando ? `<div class="wrap">${V.carregando(st.passo)}</div>` : '') +
         (st.erro ? `<div class="wrap"><div class="alert">${esc(st.erro)}</div></div>` : '') +
         (st.pergunta ? `<div class="wrap"><div class="note"><b>Preciso de um detalhe:</b> ${esc(st.pergunta)}</div></div>` : '') +
-        (st.cot && !st.carregando ? V.resultado(st.cot, st.ui) : '');
-      if (st.cot && !st.carregando) clima(st.cot);
+        (st.carregando ? '' : st.modo === 'descobrir' && st.descobrir ? V.descobrir(st.descobrir)
+          : st.modo === 'comparar' && st.comparacao ? V.comparar(st.comparacao)
+          : st.cot ? voltar() + V.resultado(st.cot, st.ui) : '');
+      if (st.modo === 'cotacao' && st.cot && !st.carregando) { clima(st.cot); desenharMapa(st.cot); }
     }
     if (cv.aberto) desenharConversa();
   }
+  const voltar = () => st.vindoDe === 'comparar' && st.comparacao ? '<div class="wrap" style="padding-top:18px"><button class="btn sm" data-act="voltarModo" data-m="comparar">← Voltar à comparação</button></div>'
+    : st.vindoDe === 'descobrir' && st.descobrir ? '<div class="wrap" style="padding-top:18px"><button class="btn sm" data-act="voltarModo" data-m="descobrir">← Voltar aos destinos</button></div>' : '';
   function rota() {
     if (R.lerConvite()) R.toast('Conexão configurada pelo convite', 'ok');
     const r = (location.hash.match(/^#\/(\w+)/) || [])[1] || 'viajar';
-    st.rota = ['viajar', 'salvas', 'ajustes'].includes(r) ? r : 'viajar';
+    st.rota = ['viajar', 'salvas', 'ajustes', 'configurar'].includes(r) ? r : 'viajar';
+    if (st.rota === 'configurar') abrirConfigurar();
     if (st.rota === 'salvas') carregarSalvas();
     if (st.rota === 'ajustes') carregarVozes();
     render();
@@ -33,37 +39,94 @@
   }
   window.addEventListener('hashchange', rota);
 
-  /* ---------- cotação ---------- */
-  let timerPassos;
-  async function cotar(texto, ajuste = false) {
+  /* ---------- cotação em etapas: o plano chega primeiro, depois voos e hotéis, por fim os pacotes ---------- */
+  async function pipeline(texto, { ajuste = false, unico = false, flex = true, onUpdate = () => {} } = {}) {
+    const c = R.cfg();
+    const anterior = ajuste && st.cot && !st.cot.exemplo && st.cot.plano ? planoCompacto(st.cot) : null;
+    const pl = await R.api('planejar', { texto, origem: c.origem, pessoas: c.pessoas, mala: c.mala !== false, anterior, unico }, 120000);
+    if (pl.pergunta || pl.comparar || pl.descobrir) return pl;
+    const cot = Object.assign(pl, { voos: null, hoteis: null, pacotes: null, flex: null, avisos: [], trocas: {}, etapas: { voos: 'buscando', hoteis: 'buscando', pacotes: 'esperando' } });
+    const plano = cot.plano;
+    onUpdate(cot);
+    const pv = R.api('voos', { plano }, 280000)
+      .then((r) => { cot.voos = r.voos; cot.avisos.push(...(r.avisos || [])); cot.etapas.voos = 'ok'; })
+      .catch((e) => { cot.voos = { modo: '', opcoes: [], erro: e.message }; cot.etapas.voos = 'erro'; })
+      .then(() => onUpdate(cot));
+    const ph = R.api('hoteis', { plano }, 280000)
+      .then((r) => { cot.hoteis = r.hoteis; cot.avisos.push(...(r.avisos || [])); cot.etapas.hoteis = 'ok'; })
+      .catch((e) => { cot.hoteis = { lista: [], erro: e.message }; cot.etapas.hoteis = 'erro'; })
+      .then(() => onUpdate(cot));
+    const pf = !flex ? null : pv.then(() => !(cot.voos.opcoes || []).length ? null
+      : R.api('flex', { plano, voos: { opcoes: cot.voos.opcoes.map((o) => ({ ida: { escalas: o.ida && o.ida.escalas } })) } }, 150000)
+        .then((r) => { cot.flex = r.flex; if (!cot.etapas) onUpdate(cot); }).catch(() => {}));
+    await Promise.all([pv, ph]);
+    if ((cot.hoteis.lista || []).length) {
+      try { cot.pacotes = (await R.api('pacotes', { plano, voos: { opcoes: cot.voos.opcoes || [] }, hoteis: { lista: cot.hoteis.lista } }, 90000)).pacotes; }
+      catch (e) { cot.pacotes = []; cot.avisos.push('Não consegui montar os pacotes: ' + e.message); }
+    } else cot.pacotes = [];
+    cot.avisos = [...new Set(cot.avisos)];
+    delete cot.etapas;
+    onUpdate(cot);
+    if (pf) await pf;
+    return cot;
+  }
+
+  async function cotar(texto, ajuste = false, opts = {}) {
     texto = String(texto || '').trim();
     if (!texto || st.carregando) return null;
-    if (!R.conectado()) { R.toast('Conecte o backend em Ajustes para cotar', 'err'); location.hash = '#/ajustes'; return null; }
+    if (!R.conectado()) { R.toast('Conecte o app primeiro', 'err'); location.hash = '#/configurar'; return null; }
     const c = R.cfg();
     st.carregando = true; st.erro = ''; st.pergunta = ''; st.passo = 0; st.rota = 'viajar';
+    if (!opts.unico) st.vindoDe = '';
     if (location.hash !== '#/viajar') history.replaceState(null, '', '#/viajar');
     render();
     document.querySelector('.status')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    clearInterval(timerPassos);
-    timerPassos = setInterval(() => { if (st.passo < 3) { st.passo++; const s = document.querySelector('.status'); if (s) s.outerHTML = V.carregando(st.passo); } }, 6000);
+    let primeira = true;
     try {
-      const anterior = ajuste && st.cot && !st.cot.exemplo ? planoCompacto(st.cot) : null;
-      const r = await R.api('cotar', { texto, origem: c.origem, pessoas: c.pessoas, flex: c.flex !== false, anterior }, 300000);
+      const r = await pipeline(texto, { ajuste, unico: !!opts.unico, flex: c.flex !== false, onUpdate: (cot) => {
+        st.carregando = false; st.modo = 'cotacao'; st.cot = cot;
+        if (primeira) { primeira = false; st.ui = { pac: 1, trocar: '' }; }
+        if (cot.pacotes && cot.pacotes.length < 2) st.ui.pac = 0;
+        if (st.rota === 'viajar') render();
+        if (cot.etapas && cot.etapas.voos === 'buscando' && cot.etapas.hoteis === 'buscando') document.querySelector('.sum')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } });
       if (r.pergunta) { st.pergunta = r.pergunta; return r; }
-      r.trocas = {};
-      st.cot = r; st.ui = { pac: (r.pacotes || []).length > 1 ? 1 : 0, trocar: '' };
+      if (r.descobrir) { st.modo = 'descobrir'; st.descobrir = r.descobrir; R.set('descobrir', r.descobrir); st.carregando = false; render(); return r; }
+      if (r.comparar) { st.carregando = false; await compararDestinos(r); return r; }
+      st.cot = r;
       R.set('ultima', r);
-      if (!ajuste) R.set('recentes', [texto, ...R.get('recentes', []).filter((x) => x !== texto)].slice(0, 5));
+      if (!ajuste && !opts.unico) R.set('recentes', [texto, ...R.get('recentes', []).filter((x) => x !== texto)].slice(0, 5));
       return r;
     } catch (e) {
       st.erro = e.message; return null;
     } finally {
-      clearInterval(timerPassos);
       st.carregando = false;
       render();
-      if (!st.erro && st.cot) document.querySelector('.sum')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }
+
+  async function compararDestinos(r) {
+    st.modo = 'comparar'; st.vindoDe = '';
+    const cmp = st.comparacao = { pedido: r.pedido, itens: r.comparar.map((p) => ({ pedido: p, titulo: String(p).split(/,| de \d| em /)[0], cot: null, status: 'Entendendo o pedido…', erro: '' })) };
+    render();
+    document.querySelector('.sum')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const flex = false; // comparação não gasta busca extra com datas flexíveis
+    await Promise.all(cmp.itens.map(async (it) => {
+      try {
+        const cot = await pipeline(it.pedido, { unico: true, flex, onUpdate: (c) => {
+          it.titulo = c.plano.destino.cidade;
+          it.status = c.etapas ? (c.etapas.voos !== 'ok' && c.etapas.voos !== 'erro' ? 'Buscando voos…' : c.etapas.hoteis !== 'ok' && c.etapas.hoteis !== 'erro' ? 'Buscando hotéis…' : 'Montando pacotes…') : '';
+          if (!c.etapas) it.cot = c;
+          if (st.modo === 'comparar' && st.rota === 'viajar') render();
+        } });
+        if (cot.pergunta) it.erro = cot.pergunta;
+        else { it.cot = cot; if (!(cot.pacotes || []).length) it.erro = (cot.hoteis && cot.hoteis.erro) || (cot.voos && cot.voos.erro) || 'Não encontrei pacotes para este destino.'; }
+      } catch (e) { it.erro = e.message; }
+      if (st.modo === 'comparar' && st.rota === 'viajar') render();
+    }));
+    R.set('comparacao', cmp);
+  }
+
   const planoCompacto = (cot) => {
     const p = Object.assign({}, cot.plano);
     delete p.roteiro; delete p.dicas;
@@ -260,6 +323,8 @@
       const res = await cotar(r.pedido || texto, r.acao === 'ajustar');
       if (!cv.aberto) return;
       if (res && res.pergunta) await dizer(res.pergunta);
+      else if (res && res.descobrir) { const d = res.descobrir.destinos || []; await dizer(d.length ? `Achei ${d.length} destinos. Os mais em conta: ${d.slice(0, 3).map((x) => x.nome + ', voo e hotel por ' + reais(x.vooHotel)).join('; ')}. Quer que eu monte os pacotes de algum?` : 'Não achei destinos com esses critérios. Quer tentar outro mês?'); }
+      else if (res && res.comparar && st.comparacao) { const ok = st.comparacao.itens.filter((x) => x.cot && (x.cot.pacotes || []).length); await dizer(ok.length ? ok.map((x) => { const i = x.cot.pacotes.findIndex((p) => p.tier === 'ideal'); const p = R.pacoteAtual(x.cot, i >= 0 ? i : 0); return x.cot.plano.destino.cidade + ': o ' + p.nome + ' sai por ' + reais(p.total); }).join('. ') + '. Quer ver os detalhes de algum?' : 'Não consegui cotar esses destinos.'); }
       else if (st.erro) await dizer('Não deu certo: ' + st.erro);
       else await dizer(resumoFalado(st.cot));
     } else if (r.acao === 'escolher' && st.cot) {
@@ -268,6 +333,78 @@
       else await dizer(r.fala);
     } else await dizer(r.fala);
     if (cv.aberto) ouvir();
+  }
+
+  /* ---------- mapa (Leaflet + OpenStreetMap/CARTO, carregado só quando precisa) ---------- */
+  let mapaObj = null, leafletP = null;
+  const carregarLeaflet = () => window.L ? Promise.resolve() : (leafletP = leafletP || new Promise((ok, no) => {
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(l);
+    const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'; sc.onload = ok; sc.onerror = () => { leafletP = null; no(); }; document.head.appendChild(sc);
+  }));
+  async function desenharMapa(cot) {
+    const el = document.getElementById('mapa');
+    if (!el) return;
+    try { await carregarLeaflet(); } catch (e) { el.innerHTML = '<p class="small muted" style="padding:16px">Sem conexão para carregar o mapa.</p>'; return; }
+    if (!document.body.contains(el)) return;
+    if (mapaObj) { try { mapaObj.remove(); } catch (e) { /* ok */ } mapaObj = null; }
+    const m = mapaObj = L.map(el, { scrollWheelZoom: false, zoomControl: true });
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap · © CARTO' }).addTo(m);
+    const pts = [];
+    const add = (lat, lon, cor, r, rot, pop, cls) => {
+      lat = num(lat); lon = num(lon); if (!lat || !lon) return;
+      const mk = L.circleMarker([lat, lon], { radius: r, color: '#fff', weight: 2, fillColor: cor, fillOpacity: 1 }).addTo(m);
+      if (pop) mk.bindPopup(pop);
+      if (rot) mk.bindTooltip(esc(rot), { permanent: true, direction: 'top', className: 'rot ' + (cls || ''), offset: [0, -r] });
+      pts.push([lat, lon]);
+    };
+    const pl = cot.plano;
+    (pl.pontos || []).forEach((p) => add(p.lat, p.lon, '#ffb547', 6, p.nome, '<b>' + esc(p.nome) + '</b><br>' + esc(p.tipo || ''), ''));
+    (pl.passeios || []).forEach((p) => add(p.lat, p.lon, '#9a8ac2', 5, '', '<b>' + esc(p.nome) + '</b><br>' + esc(p.tipo || '') + (num(p.preco) ? ' · ' + brl(p.preco) + ' por pessoa' : '')));
+    const dosPac = {};
+    (cot.pacotes || []).forEach((_, i) => { const p = R.pacoteAtual(cot, i); if (p.hotel) dosPac[p.hotel.id] = (dosPac[p.hotel.id] ? dosPac[p.hotel.id] + ' · ' : '') + p.nome; });
+    const pop = (h) => `<b>${esc(h.nome)}</b><br>${h.estrelas ? h.estrelas + '★ · ' : ''}${h.nota ? 'nota ' + String(h.nota).replace('.', ',') + ' · ' : ''}${brl(h.total)}${R.perto(cot, h) ? '<br>a ' + esc(R.perto(cot, h).txt) : ''}`;
+    ((cot.hoteis && cot.hoteis.lista) || []).filter((h) => !dosPac[h.id]).forEach((h) => add(h.lat, h.lon, '#1b7f86', 5, '', pop(h)));
+    ((cot.hoteis && cot.hoteis.lista) || []).filter((h) => dosPac[h.id]).forEach((h) => add(h.lat, h.lon, '#ff5d4a', 8, dosPac[h.id], pop(h), 'pac'));
+    if (pts.length > 1) m.fitBounds(pts, { padding: [36, 36], maxZoom: 14 });
+    else if (pts.length) m.setView(pts[0], 13);
+    else if (num(pl.destino.lat)) m.setView([pl.destino.lat, pl.destino.lon], 11);
+  }
+
+  /* ---------- meta no Oikos (mesmo endereço: o Radar lê a conexão que o Oikos já guardou neste aparelho) ---------- */
+  async function guardarOikos() {
+    const cot = st.cot;
+    if (!cot || cot.exemplo) { R.toast('Faça uma cotação de verdade primeiro', 'err'); return; }
+    let ol = null; try { ol = JSON.parse(localStorage.getItem('oikos.local') || 'null'); } catch (e) { ol = null; }
+    if (!ol || !ol.url || !ol.key) { R.toast('Abra o Oikos neste aparelho e conecte a sincronização dele primeiro', 'err'); return; }
+    const k = R.chaveCot(cot), feitas = R.get('oikosMetas', {});
+    const p = R.pacoteAtual(cot, st.ui.pac), pl = cot.plano;
+    if (feitas[k]) { R.toast('Esta viagem já tem uma meta no Oikos. Ajuste o valor por lá.', 'ok'); return; }
+    const agora = Date.now();
+    const rec = {
+      id: 'me' + agora.toString(36) + Math.random().toString(36).slice(2, 8), nome: `Viagem: ${pl.destino.cidade} (${data(pl.ida)})`, valorAlvo: Math.round(p.total), valorAtual: 0,
+      prazo: pl.ida, dono: 'Ambos', cor: 'sky', createdAt: agora, updatedAt: agora, updatedBy: ol.user || '',
+      notas: `Pacote ${p.nome} do Radar de viagem: ${p.hotel ? p.hotel.nome : ''}${p.voo && p.voo.ida ? ' · voo ' + p.voo.ida.cia : ''}. ${pl.noites} noites, ${pl.adultos + pl.criancas} pessoas. Cotado em ${new Date().toLocaleDateString('pt-BR')}.`,
+    };
+    try {
+      const res = await fetch(ol.url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'sync', key: ol.key, user: ol.user || '', since: agora, records: [{ col: 'metas', rec }] }) });
+      const d = await res.json();
+      if (!d.ok) throw new Error(d.error === 'unauthorized' ? 'chave do Oikos recusada' : d.error);
+      feitas[k] = rec.id; R.set('oikosMetas', feitas);
+      R.toast(`Meta de ${brl(rec.valorAlvo)} criada no Oikos`, 'ok');
+    } catch (e) { R.toast('Oikos: ' + (e.message || 'sem conexão'), 'err'); }
+  }
+
+  /* ---------- configuração guiada ---------- */
+  function abrirConfigurar() {
+    if (!st.cfgTela.codigo) fetch('backend/Code.gs').then((r) => r.ok ? r.text() : '').then((t) => { st.cfgTela.codigo = t; }).catch(() => {});
+    if (R.conectado() && !st.cfgTela.diag && !st.cfgTela.testando) diagnostico();
+  }
+  async function diagnostico() {
+    st.cfgTela.testando = true; st.cfgTela.diagMsg = '<span class="dot"></span>Testando as chaves…'; if (st.rota === 'configurar') render();
+    try { const d = await R.api('diagnostico', {}, 60000); st.cfgTela.diag = d; st.cfgTela.diagMsg = ''; }
+    catch (e) { st.cfgTela.diag = null; st.cfgTela.diagMsg = '<span class="dot err"></span>' + esc(e.message); }
+    st.cfgTela.testando = false;
+    if (st.rota === 'configurar') render();
   }
 
   /* ---------- eventos ---------- */
@@ -279,11 +416,12 @@
     else if (f.id === 'fConexao') {
       R.saveCfg({ url: document.getElementById('cUrl').value.trim(), key: document.getElementById('cKey').value.trim() });
       st.ajustes.status = '<span class="dot"></span>Testando…'; render();
-      try { const r = await R.api('ping', {}, 30000); st.ajustes.status = `<span class="dot ok"></span>Conectado. Gemini ${r.apis.gemini ? 'ok' : 'SEM CHAVE'} · SerpApi ${r.apis.serpapi ? 'ok' : 'SEM CHAVE'}.`; if (st.cot && st.cot.exemplo) { st.cot = null; } }
-      catch (x) { st.ajustes.status = '<span class="dot err"></span>' + esc(x.message); }
+      try { const r = await R.api('ping', {}, 30000); st.ajustes.status = `<span class="dot ok"></span>Conectado. Gemini ${r.apis.gemini ? 'ok' : 'SEM CHAVE'} · SerpApi ${r.apis.serpapi ? 'ok' : 'SEM CHAVE'}.`; st.cfgTela.diagMsg = ''; if (st.cot && st.cot.exemplo) { st.cot = null; } }
+      catch (x) { st.ajustes.status = '<span class="dot err"></span>' + esc(x.message); st.cfgTela.diagMsg = '<span class="dot err"></span>' + esc(x.message); st.cfgTela.diag = null; }
       render();
+      if (st.rota === 'configurar' && R.conectado() && !st.cfgTela.diagMsg) diagnostico();
     } else if (f.id === 'fPadrao') {
-      R.saveCfg({ origem: document.getElementById('pOrigem').value.trim() || 'São Paulo', pessoas: Math.max(1, num(document.getElementById('pPessoas').value) || 2), flex: document.getElementById('pFlex').checked });
+      R.saveCfg({ origem: document.getElementById('pOrigem').value.trim() || 'São Paulo', pessoas: Math.max(1, num(document.getElementById('pPessoas').value) || 2), flex: document.getElementById('pFlex').checked, mala: document.getElementById('pMala').checked, parcelas: Math.min(24, Math.max(1, num(document.getElementById('pParcelas').value) || 10)) });
       R.toast('Padrões salvos', 'ok');
     } else if (f.id === 'fNtfy') {
       const t = document.getElementById('nTopic').value.trim();
@@ -316,6 +454,21 @@
     } else if (act === 'desfazer') { delete cot.trocas[st.ui.pac]; R.set('ultima', cot); render(); }
     else if (act === 'salvar') salvar();
     else if (act === 'compartilhar') compartilhar();
+    else if (act === 'check') {
+      const all = R.get('checks', {}), k = R.chaveCot(cot); all[k] = all[k] || {}; all[k][b.dataset.i] = b.checked; R.set('checks', all);
+      const sec = b.closest('section'); if (sec) { const y = window.scrollY; sec.outerHTML = V.checklist(cot); window.scrollTo(0, y); }
+    }
+    else if (act === 'oikos') guardarOikos();
+    else if (act === 'montarDestino') {
+      const d = st.descobrir, x = d && d.destinos[num(b.dataset.i)]; if (!x) return;
+      st.vindoDe = 'descobrir';
+      cotar(`${x.nome}${x.pais && !/brasil/i.test(x.pais) ? ', ' + x.pais : ''} de ${x.ida} a ${x.volta} saindo de ${d.origem}, ${d.adultos} adultos${d.criancas ? ' e ' + d.criancas + ' crianças' : ''}${d.orcamento && d.orcamento.max ? ', orçamento até R$ ' + d.orcamento.max : ''}`, false, { unico: true });
+    }
+    else if (act === 'abrirComparado') { const it = st.comparacao && st.comparacao.itens[num(b.dataset.i)]; if (it && it.cot) { st.cot = it.cot; st.modo = 'cotacao'; st.vindoDe = 'comparar'; st.ui = { pac: it.cot.pacotes.length > 1 ? 1 : 0, trocar: '' }; render(); window.scrollTo(0, 0); document.querySelector('.sum')?.scrollIntoView({ block: 'start' }); } }
+    else if (act === 'voltarModo') { st.modo = b.dataset.m; st.vindoDe = ''; render(); document.querySelector('.sum')?.scrollIntoView({ block: 'start' }); }
+    else if (act === 'copiarCodigo') { if (!st.cfgTela.codigo) { R.toast('Carregando o código, toque de novo em 2 segundos', 'err'); abrirConfigurar(); return; } try { await navigator.clipboard.writeText(st.cfgTela.codigo); R.toast('Código copiado (' + Math.round(st.cfgTela.codigo.length / 1000) + ' mil caracteres). Cole no Apps Script.', 'ok'); } catch (x) { R.toast('Não consegui copiar; abra backend/Code.gs no GitHub', 'err'); } }
+    else if (act === 'copiarTxt') { try { await navigator.clipboard.writeText(b.dataset.t); R.toast('Copiado: ' + b.dataset.t, 'ok'); } catch (x) { R.toast('Não consegui copiar', 'err'); } }
+    else if (act === 'diagnostico') diagnostico();
     else if (act === 'whatsapp') { const u = 'https://wa.me/?text=' + encodeURIComponent(textoPacote(st.cot, st.ui.pac)); const w = window.open(u, '_blank'); if (!w) location.href = u; }
     else if (act === 'alerta') {
       const x = st.salvas.find((s) => s.id === id); if (!x) return;
@@ -355,5 +508,6 @@
   /* ---------- início ---------- */
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (st.cot && st.cot.exemplo && R.conectado()) st.cot = null;
+  st.descobrir = R.get('descobrir', null); st.comparacao = R.get('comparacao', null);
   rota();
 })();

@@ -7,7 +7,7 @@
   R.set = (k, v) => { try { localStorage.setItem('radar.' + k, JSON.stringify(v)); } catch (e) { /* sem espaço */ } };
 
   /* configuração */
-  const CFG0 = { url: '', key: '', origem: 'São Paulo', pessoas: 2, flex: true, ntfy: '' };
+  const CFG0 = { url: '', key: '', origem: 'São Paulo', pessoas: 2, flex: true, ntfy: '', mala: true, parcelas: 10 };
   R.cfg = () => Object.assign({}, CFG0, R.get('cfg', {}));
   R.saveCfg = (patch) => R.set('cfg', Object.assign(R.cfg(), patch));
   R.conectado = () => { const c = R.cfg(); return !!(c.url && c.key); };
@@ -75,15 +75,31 @@
     const vooId = tr.vooId || base.vooId;
     const hotelId = tr.hotelId || base.hotelId;
     const v = R.voo(cot, vooId), h = R.hotel(cot, hotelId);
-    const partes = Object.assign({}, base.partes, { voo: v ? v.preco : R.num(base.partes.voo), hospedagem: h ? h.total : R.num(base.partes.hospedagem) });
+    const partes = Object.assign({}, base.partes, { voo: v ? v.preco : R.num(base.partes.voo), bagagem: v ? R.num(v.bagagem) : R.num(base.partes.bagagem), hospedagem: h ? h.total : R.num(base.partes.hospedagem) });
     const total = Object.values(partes).reduce((s, x) => s + R.num(x), 0);
     const orc = R.orc(cot);
     const noOrcamento = total - (orc.inclui_alimentacao ? 0 : R.num(partes.alimentacao));
     return Object.assign({}, base, { vooId, hotelId, voo: v, hotel: h, partes, total, noOrcamento, folga: orc.max ? orc.max - noOrcamento : null, alterado: !!(tr.vooId || tr.hotelId) });
   };
 
+  /* parcelamento: só a conta (total ÷ parcelas); se há juros depende do site */
+  R.parcela = (total) => { const n = Math.max(1, R.num(R.cfg().parcelas) || 10); return n > 1 ? `ou ${n}x de ${R.brl(Math.ceil(R.num(total) / n))}` : ''; };
+
+  /* distância em linha reta (km) e o ponto-chave mais perto de um hotel */
+  R.km = (a, b, c, d) => { const r = (x) => x * Math.PI / 180; const h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
+  R.perto = (cot, h) => {
+    const ps = ((cot.plano && cot.plano.pontos) || []).filter((p) => R.num(p.lat) && R.num(p.lon));
+    if (!h || !R.num(h.lat) || !ps.length) return null;
+    const m = ps.map((p) => ({ nome: p.nome, tipo: p.tipo, km: R.km(R.num(h.lat), R.num(h.lon), R.num(p.lat), R.num(p.lon)) })).sort((a, b) => a.km - b.km)[0];
+    m.txt = (m.km < 1 ? Math.max(50, Math.round(m.km * 1000 / 50) * 50) + ' m' : m.km.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' km') + ' de ' + m.nome;
+    return m;
+  };
+
+  /* chave estável de uma cotação (checklist, meta no Oikos) */
+  R.chaveCot = (cot) => cot && cot.plano ? [cot.plano.destino.cidade, cot.plano.ida, cot.plano.volta].join('|') : '';
+
   R.PARTES = [
-    ['voo', 'Voo', '#0b4f5c'], ['hospedagem', 'Hospedagem', '#ff5d4a'], ['alimentacao', 'Alimentação', '#5fb3a8'],
+    ['voo', 'Voo', '#0b4f5c'], ['bagagem', 'Mala despachada', '#3d7fb0'], ['hospedagem', 'Hospedagem', '#ff5d4a'], ['alimentacao', 'Alimentação', '#5fb3a8'],
     ['transporte', 'Transporte local', '#ffb547'], ['passeios', 'Passeios', '#9a8ac2'], ['outros', 'Outros', '#c9b79c'],
   ];
 })();
