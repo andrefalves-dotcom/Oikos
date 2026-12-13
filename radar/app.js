@@ -396,7 +396,7 @@
 
   /* ---------- configuração guiada ---------- */
   function abrirConfigurar() {
-    if (!st.cfgTela.codigo) fetch('backend/Code.gs').then((r) => r.ok ? r.text() : '').then((t) => { st.cfgTela.codigo = t; }).catch(() => {});
+    if (!st.cfgTela.codigo) fetch('backend/Code.gs?v=' + Date.now(), { cache: 'no-store' }).then((r) => r.ok ? r.text() : '').then((t) => { st.cfgTela.codigo = t; }).catch(() => {});
     if (R.conectado() && !st.cfgTela.diag && !st.cfgTela.testando) diagnostico();
   }
   async function diagnostico() {
