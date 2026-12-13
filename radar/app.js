@@ -423,6 +423,13 @@
     } else if (f.id === 'fPadrao') {
       R.saveCfg({ origem: document.getElementById('pOrigem').value.trim() || 'São Paulo', pessoas: Math.max(1, num(document.getElementById('pPessoas').value) || 2), flex: document.getElementById('pFlex').checked, mala: document.getElementById('pMala').checked, parcelas: Math.min(24, Math.max(1, num(document.getElementById('pParcelas').value) || 10)) });
       R.toast('Padrões salvos', 'ok');
+    } else if (f.id === 'fChaves') {
+      const g = document.getElementById('kGemini').value.trim(), k = document.getElementById('kSerp').value.trim();
+      if (!g && !k) { R.toast('Cole pelo menos uma das chaves', 'err'); return; }
+      st.cfgTela.diagMsg = '<span class="dot"></span>Guardando e testando…'; render();
+      try { st.cfgTela.diag = await R.api('chaves', { gemini: g, serpapi: k }, 60000); st.cfgTela.diagMsg = ''; R.toast('Chaves guardadas no seu script', 'ok'); }
+      catch (x) { st.cfgTela.diagMsg = '<span class="dot err"></span>' + esc(x.message); }
+      render();
     } else if (f.id === 'fNtfy') {
       const t = document.getElementById('nTopic').value.trim();
       if (t && !/^[\w-]{6,64}$/.test(t)) { R.toast('Use só letras, números, - ou _ (6 a 64)', 'err'); return; }

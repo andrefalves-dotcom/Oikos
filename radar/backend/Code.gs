@@ -90,6 +90,7 @@ function doPost(e) {
       case 'flex': return json_(etapaFlex_(body.plano, body.voos));
       case 'pacotes': return json_({ ok: true, pacotes: montarPacotes_(body.plano, (body.voos && body.voos.opcoes) || [], (body.hoteis && body.hoteis.lista) || []) });
       case 'diagnostico': return json_(diagnostico_());
+      case 'chaves': return json_(salvarChaves_(body));
       case 'salvar': return json_(salvar_(body.cotacao));
       case 'listar': return json_(listar_());
       case 'excluir': return json_(excluir_(body.id));
@@ -884,4 +885,16 @@ function diagnostico_() {
   var tem = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'verificarPrecos'; });
   out.gatilho = tem ? { ok: true, msg: 'Conferência diária às 9h ativa' } : { ok: false, msg: 'Rode a função instalar de novo no Apps Script' };
   return out;
+}
+
+/* ======================= chaves pelo app ======================= */
+/** O app manda as chaves do Gemini e da SerpApi (protegido pela chave de acesso) e o script guarda nas Propriedades. */
+function salvarChaves_(b) {
+  var props = PropertiesService.getScriptProperties();
+  var g = String(b.gemini || '').trim(), s = String(b.serpapi || '').trim();
+  if (g && !/^[\w.\-]{20,}$/.test(g)) return { ok: false, error: 'A chave do Gemini parece incompleta. Copie de novo, sem espaços.' };
+  if (s && !/^[a-f0-9]{40,}$/i.test(s)) return { ok: false, error: 'A chave da SerpApi parece incompleta. Copie de novo, sem espaços.' };
+  if (g) props.setProperty('GEMINI_KEY', g);
+  if (s) props.setProperty('SERPAPI_KEY', s);
+  return diagnostico_();
 }
